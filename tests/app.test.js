@@ -31,7 +31,7 @@ function fakeEl(name) {
 function boot(opts) {
   opts = opts || {};
   const byId = {};
-  ['field', 'water', 'particleLayer', 'creatures', 'particles', 'card', 'cardName', 'cardText'].forEach((id) => { byId[id] = fakeEl(id); });
+  ['field', 'water', 'slide', 'particleLayer', 'creatures', 'particles', 'lamp', 'card', 'cardName', 'cardText', 'scope', 'magText', 'focus', 'light', 'obj10', 'obj20', 'obj40'].forEach((id) => { byId[id] = fakeEl(id); });
   const draws = { arc: 0, clear: 0 };
   byId.particles.getContext = () => ({
     setTransform() {}, clearRect() { draws.clear++; }, beginPath() {}, arc() { draws.arc++; }, fill() {}, stroke() {}
@@ -51,22 +51,27 @@ function boot(opts) {
   const ctx = vm.createContext(win);
   ['data', 'sim', 'render', 'input', 'main'].forEach((n) => vm.runInContext(block(n), ctx, { filename: n + '.js' }));
   const step = (ms) => { const f = win.raf; win.raf = null; win.nowMs = ms; f(ms); };
-  const count = () => Object.keys(win.listeners).concat(Object.keys(byId.field.listeners), Object.keys(byId.creatures.listeners))
-    .length + [win, byId.field, byId.creatures].reduce((n, o) => n + Object.values(o.listeners).reduce((a, l) => a + l.length, 0), 0);
-  return { byId, win, draws, step, count };
+  const count = () => Object.keys(win.listeners).concat(Object.keys(byId.field.listeners), Object.keys(byId.creatures.listeners), Object.keys(byId.scope.listeners))
+    .length + [win, byId.field, byId.creatures, byId.scope].reduce((n, o) => n + Object.values(o.listeners).reduce((a, l) => a + l.length, 0), 0);
+  const fire = (o, type, e) => (o.listeners[type] || []).forEach((f) => f(e));
+  return { byId, win, draws, step, count, fire };
 }
 
-test('起動: リスナーは固定5本（window 2 / field 2 / creatures 1）', () => {
+test('起動: リスナーは固定11本（window 5 / field 3 / creatures 1 / 操作盤 2）', () => {
   const a = boot();
-  assert.equal(a.win.listeners.pointermove.length + a.win.listeners.resize.length, 2);
-  assert.equal(a.byId.field.listeners.pointerdown.length + a.byId.field.listeners.animationend.length, 2);
-  assert.equal(a.byId.creatures.listeners.click.length, 1);
+  const n = (o) => Object.values(o.listeners).reduce((x, l) => x + l.length, 0);
+  assert.deepEqual(Object.keys(a.win.listeners).sort(), ['keydown', 'pointercancel', 'pointermove', 'pointerup', 'resize']);
+  assert.deepEqual([n(a.win), n(a.byId.field), n(a.byId.creatures), n(a.byId.scope)], [5, 3, 1, 2]);
+  assert.equal(a.count() - Object.keys(a.win.listeners).length - Object.keys(a.byId.field.listeners).length - Object.keys(a.byId.creatures.listeners).length - Object.keys(a.byId.scope.listeners).length, 11);
 });
 
 test('波紋を100回出してもリスナーは増えず、同時存在は RIPPLE_MAX 以下', () => {
   const a = boot();
   const before = a.count();
-  for (let i = 0; i < 100; i++) a.byId.field.listeners.pointerdown.forEach((f) => f({ clientX: i, clientY: i }));
+  for (let i = 0; i < 100; i++) {          // 動かさずに押して離す = クリック。波紋は離した時に出る
+    a.fire(a.byId.field, 'pointerdown', { pointerId: 1, clientX: i, clientY: i });
+    a.fire(a.win, 'pointerup', { pointerId: 1, type: 'pointerup' });
+  }
   assert.equal(a.count(), before);
   const ripples = a.byId.field.children.filter((c) => c.className === 'ripple');
   assert.equal(ripples.length, 6);
@@ -177,4 +182,255 @@ test('motion: reduce-motion では全員静止（時刻が進んでも transform
   a.win.listeners.resize.forEach((f) => f());
   a.step(99999);
   assert.deepEqual(a.byId.creatures.children.map((b) => b.style.transform), t0);
+});
+
+// ---------- 顕微鏡操作（起動したアプリでの確認） ----------
+const bugImg = (a, i) => a.byId.creatures.children[i].children[0];
+const ripples = (a) => a.byId.field.children.filter((c) => c.className === 'ripple').length;
+const frames = (a, n, from) => { for (let i = 1; i <= n; i++) a.step((from || 0) + i * 16.7); return (from || 0) + n * 16.7; };
+const press = (a, id, x, y) => a.fire(a.byId.field, 'pointerdown', { pointerId: id, clientX: x, clientY: y });
+const move = (a, id, x, y) => a.fire(a.win, 'pointermove', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y });
+const lift = (a, id) => a.fire(a.win, 'pointerup', { pointerId: id, type: 'pointerup' });
+const clickBug = (a, i) => a.fire(a.byId.creatures, 'click', { target: a.byId.creatures.children[i] });
+
+test('ドラッグ: 視野が動き、波紋・名前カード・パララックスは出ない（クリックと区別）', () => {
+  const a = boot();
+  a.step(0);
+  const w0 = a.byId.water.style.transform, par0 = a.byId.creatures.style.transform;
+  press(a, 1, 300, 300);
+  for (let x = 310; x <= 380; x += 10) move(a, 1, x, 300);
+  lift(a, 1);
+  clickBug(a, 0);                                   // ドラッグ直後に届く click は無視される
+  frames(a, 3);
+  assert.equal(ripples(a), 0);
+  assert.ok(!a.byId.card.classes.has('show'));
+  assert.notEqual(a.byId.water.style.transform, w0);
+  assert.equal(a.byId.creatures.style.transform, par0, 'ドラッグ中にパララックスが動いている');
+  // 右へ引くと内容が指に付いてくる＝視野中心は左へ（cx<0）。水面は translate(-cx*size) で右へ寄る
+  const m = /scale\([\d.]+\) translate\((-?[\d.]+)px/.exec(a.byId.water.style.transform);
+  assert.ok(Number(m[1]) > 0, 'translate=' + m[1]);
+});
+test('ドラッグ後の次のクリックは通常どおり反応する（抑制が残らない）', () => {
+  const a = boot();
+  a.step(0);
+  press(a, 1, 100, 100); move(a, 1, 200, 100); lift(a, 1);
+  press(a, 2, 300, 300); lift(a, 2);
+  clickBug(a, 2);
+  assert.equal(ripples(a), 1);
+  assert.ok(a.byId.card.classes.has('show'));
+  assert.equal(a.byId.cardName.textContent, 'ボルボックス');
+});
+test('クリック: しきい値未満の揺れはクリック扱いで、波紋は離した位置に出る', () => {
+  const a = boot();
+  a.step(0);
+  press(a, 1, 300, 300); move(a, 1, 303, 302);
+  assert.equal(ripples(a), 0);                      // 押した時点ではまだ出さない（ドラッグかもしれない）
+  lift(a, 1);
+  assert.equal(ripples(a), 1);
+  const r = a.byId.field.children.find((c) => c.className === 'ripple');
+  assert.equal(r.style.left, '300px');
+  a.fire(a.win, 'pointercancel', { pointerId: 9, type: 'pointercancel' });
+  press(a, 3, 10, 10); a.fire(a.win, 'pointercancel', { pointerId: 3, type: 'pointercancel' });
+  assert.equal(ripples(a), 1, 'cancel では波紋を出さない');
+});
+test('ドラッグ中に矩形を読み直さない（レイアウト読み取りは増えない）', () => {
+  const a = boot();
+  a.step(0);
+  press(a, 1, 300, 300);
+  const base = a.byId.field.reads;
+  for (let i = 0; i < 300; i++) move(a, 1, 300 + i % 40, 300);
+  lift(a, 1);
+  frames(a, 5);
+  assert.equal(a.byId.field.reads - base, 0);
+});
+test('マウスのボタンがウィンドウ外で離されたら、次の移動でドラッグを終える', () => {
+  const a = boot();
+  a.step(0);
+  press(a, 1, 300, 300); move(a, 1, 360, 300);
+  frames(a, 3);
+  const viewPart = () => a.byId.water.style.transform.replace(/^translate\([^)]*\) /, '');   // パララックス(先頭の translate)を除く
+  const w = viewPart();
+  assert.notEqual(w, 'scale(1.0000) translate(0.00px,0.00px)');
+  a.fire(a.win, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 400, clientY: 300 });
+  a.fire(a.win, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 500, clientY: 300 });
+  frames(a, 3, 100);
+  assert.equal(viewPart(), w, '離した後に視野が動いている');
+});
+
+test('ホイール: 既定のスクロールを止めて拡大し、倍率表示と生物の実寸が変わる', () => {
+  const a = boot();
+  a.step(0);
+  assert.equal(a.byId.magText.textContent, '×10');
+  const w0 = a.byId.creatures.children[0].style.width;
+  let prevented = 0;
+  a.fire(a.byId.field, 'wheel', { clientX: 300, clientY: 300, deltaY: -120, deltaMode: 0, preventDefault() { prevented++; } });
+  assert.equal(prevented, 1);
+  frames(a, 120);
+  const mag = Number(a.byId.magText.textContent.slice(1));
+  assert.ok(mag > 10 && mag <= 40, 'mag=' + mag);
+  assert.ok(parseInt(a.byId.creatures.children[0].style.width, 10) > parseInt(w0, 10));
+  for (let i = 0; i < 40; i++) a.fire(a.byId.field, 'wheel', { clientX: 300, clientY: 300, deltaY: -120, deltaMode: 0, preventDefault() {} });
+  frames(a, 200, 2000);
+  assert.equal(a.byId.magText.textContent, '×40');
+  assert.equal(a.byId.obj40.className, 'obj on');
+  assert.equal(a.byId.obj10.className, 'obj');
+});
+test('ピンチ: 2本指を広げると拡大し、波紋・名前カードは出ない', () => {
+  const a = boot();
+  a.step(0);
+  press(a, 1, 250, 300); press(a, 2, 350, 300);
+  move(a, 1, 200, 300); move(a, 2, 400, 300);
+  lift(a, 1); lift(a, 2);
+  clickBug(a, 0);
+  frames(a, 120);
+  assert.ok(Number(a.byId.magText.textContent.slice(1)) > 10);
+  assert.equal(ripples(a), 0);
+  assert.ok(!a.byId.card.classes.has('show'));
+  // ピンチが終わった後の1本指のタップは通常どおり
+  press(a, 5, 300, 300); lift(a, 5); clickBug(a, 1);
+  assert.equal(ripples(a), 1);
+  assert.ok(a.byId.card.classes.has('show'));
+});
+test('対物レンズボタン: ×40 で倍率が合い、リセットで ×10・ピント・光量が初期値に戻る', () => {
+  const a = boot();
+  a.step(0);
+  const obj = Object.assign(fakeEl('b'), { className: 'obj', dataset: { mag: '40' } });
+  a.fire(a.byId.scope, 'click', { target: obj });
+  frames(a, 150);
+  assert.equal(a.byId.magText.textContent, '×40');
+  a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: '0.9' } });
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '0.4' } });
+  frames(a, 3, 3000);
+  const reset = Object.assign(fakeEl('r'), { className: 'reset' });
+  a.fire(a.byId.scope, 'click', { target: reset });
+  frames(a, 150, 4000);
+  assert.equal(a.byId.magText.textContent, '×10');
+  assert.equal(a.byId.focus.value, '0.5');
+  assert.equal(a.byId.light.value, '1');
+  assert.equal(Number(a.byId.lamp.style.opacity), 0);
+});
+test('キー: 矢印で視野が動き、スライダー上の矢印は無視・Ctrl 付きも無視・0 で戻る', () => {
+  const a = boot();
+  a.step(0);
+  const key = (k, extra) => { const e = Object.assign({ key: k, target: { tagName: 'BODY' }, preventDefault() { e.prevented = true; } }, extra); a.fire(a.win, 'keydown', e); return e; };
+  const w0 = a.byId.water.style.transform;
+  assert.ok(key('ArrowRight').prevented);
+  frames(a, 60);
+  const w1 = a.byId.water.style.transform;
+  assert.notEqual(w1, w0);
+  key('ArrowLeft', { target: { tagName: 'INPUT' } });
+  key('ArrowLeft', { ctrlKey: true });
+  frames(a, 60, 2000);
+  assert.equal(a.byId.water.style.transform, w1, '無視されるべき入力で動いた');
+  assert.ok(!key('x').prevented);
+  key('0');
+  frames(a, 150, 4000);
+  assert.match(a.byId.water.style.transform, /translate\(-?0\.00px,-?0\.00px\) scale\(1\.0000\) translate\(-?0\.00px,-?0\.00px\)/);
+});
+test('ピント: Q/E とスライダーで変わり、合った生物だけ鮮明・他はぼける（×40）', () => {
+  const a = boot();
+  a.step(0);
+  assert.ok([0, 1, 2, 3, 4].every((i) => !/blur/.test(bugImg(a, i).style.filter)), '初期は全員鮮明');
+  const obj = Object.assign(fakeEl('b'), { className: 'obj', dataset: { mag: '40' } });
+  a.fire(a.byId.scope, 'click', { target: obj });
+  frames(a, 150);
+  a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: '0.42' } });       // カイアシ類の奥行き
+  frames(a, 3, 3000);
+  assert.ok(!/blur/.test(bugImg(a, 1).style.filter), 'ピントの合った生物がぼけている');
+  assert.ok(/blur\(/.test(bugImg(a, 2).style.filter), '遠い生物がぼけていない');
+  assert.ok(/drop-shadow/.test(bugImg(a, 2).style.filter), '影が消えている');
+  a.fire(a.win, 'keydown', { key: 'e', target: { tagName: 'BODY' }, preventDefault() {} });
+  frames(a, 3, 4000);
+  assert.equal(a.byId.focus.value, '0.46');                                          // スライダー表示も追従
+  assert.ok(!/blur/.test(bugImg(a, 3).style.filter));
+});
+test('光量: スライダーで暗く/明るくなり、既定では何も重ならない', () => {
+  const a = boot();
+  a.step(0);
+  assert.equal(Number(a.byId.lamp.style.opacity), 0);
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '0.4' } });
+  frames(a, 2, 100);
+  assert.equal(a.byId.lamp.style.backgroundColor, 'rgb(0,0,0)');
+  assert.ok(Number(a.byId.lamp.style.opacity) > 0.4);
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '1.2' } });
+  frames(a, 2, 200);
+  assert.notEqual(a.byId.lamp.style.backgroundColor, 'rgb(0,0,0)');
+  assert.ok(Number(a.byId.lamp.style.opacity) > 0);
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: 'abc' } });          // 不正な値は既定へ
+  frames(a, 2, 300);
+  assert.equal(Number(a.byId.lamp.style.opacity), 0);
+});
+
+test('処理集中: 操作が止まれば、表示・フォーカス・水面の書き込みも止まる', () => {
+  const a = boot();
+  a.step(0);
+  const Sim = a.win.Microbe.Sim, calls = { hud: 0, view: 0, layer: 0 };
+  ['magLabel', 'viewStep', 'layerOffset'].forEach((n, i) => {
+    const o = Sim[n], k = ['hud', 'view', 'layer'][i];
+    Sim[n] = function () { calls[k]++; return o.apply(this, arguments); };
+  });
+  frames(a, 120);
+  assert.deepEqual(calls, { hud: 0, view: 0, layer: 0 });
+  a.fire(a.byId.field, 'wheel', { clientX: 300, clientY: 300, deltaY: -200, deltaMode: 0, preventDefault() {} });
+  const t = frames(a, 100, 2000);
+  assert.ok(calls.view > 0 && calls.hud > 0 && calls.layer > 0);
+  const settledAt = { ...calls };
+  frames(a, 200, t);
+  assert.deepEqual(calls, settledAt);
+});
+test('処理集中: 操作を何百回しても rAF は1フレームにつき1本、リスナーと要素は増えない', () => {
+  const a = boot();
+  a.step(0);
+  const before = a.count(), kids = a.byId.creatures.children.length, fieldKids = a.byId.field.children.length;
+  const raf0 = a.win.rafCalls;
+  for (let i = 0; i < 200; i++) {
+    a.fire(a.byId.field, 'wheel', { clientX: 300, clientY: 300, deltaY: i % 2 ? -50 : 50, deltaMode: 0, preventDefault() {} });
+    a.fire(a.win, 'keydown', { key: 'ArrowUp', target: { tagName: 'BODY' }, preventDefault() {} });
+    a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: String((i % 100) / 100) } });
+    press(a, 1, 300, 300); move(a, 1, 320 + i % 10, 300); lift(a, 1);
+  }
+  frames(a, 30);
+  assert.equal(a.win.rafCalls - raf0, 30);
+  assert.equal(a.count(), before);
+  assert.equal(a.byId.creatures.children.length, kids);
+  assert.ok(a.byId.field.children.length <= fieldKids + 6);   // 波紋は RIPPLE_MAX まで
+});
+test('処理集中: 拡大すると粒子の描画は視野内だけに絞られる（×40 は ×10 より少ない）', () => {
+  const run = (zoomed) => {
+    const a = boot();
+    a.step(0);
+    if (zoomed) {
+      a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('b'), { className: 'obj', dataset: { mag: '40' } }) });
+      frames(a, 200);
+    }
+    const n0 = a.draws.arc;
+    for (let i = 0; i < 30; i++) a.step(5000 + i * 33.4);
+    return a.draws.arc - n0;
+  };
+  const wide = run(false), zoomed = run(true);
+  assert.ok(wide > 0 && zoomed > 0);
+  assert.ok(zoomed < wide * 0.5, 'wide=' + wide + ' zoomed=' + zoomed);
+});
+test('reduce-motion: 操作は即時反映（イージングなし）で、操作のたびに1フレームだけ描きループは回さない', () => {
+  const a = boot({ reduce: true });
+  a.step(0);
+  assert.equal(a.win.raf, null);
+  a.fire(a.byId.field, 'wheel', { clientX: 300, clientY: 300, deltaY: -400, deltaMode: 0, preventDefault() {} });
+  assert.ok(a.win.raf, '操作で1フレーム予約される');
+  a.step(10);
+  assert.equal(a.win.raf, null);
+  const mag = Number(a.byId.magText.textContent.slice(1));
+  assert.ok(mag > 10, 'mag=' + mag);
+  const w = a.byId.creatures.children[0].style.transform;
+  a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: '0.95' } });
+  a.step(20);
+  assert.equal(a.win.raf, null);
+  assert.equal(a.byId.focus.value, '0.95');
+  assert.equal(a.byId.creatures.children[0].style.transform, w, '生物は静止したまま');
+});
+test('操作盤: 倍率・対物レンズ・ピント・光量・リセットが HTML にあり、右下に固定される', () => {
+  ['magText', 'obj10', 'obj20', 'obj40', 'focus', 'light', 'reset'].forEach((id) => assert.ok(new RegExp('id="' + id + '"').test(html), id));
+  assert.match(html, /\.scope \{[^}]*position: fixed;[^}]*right:[^}]*bottom:/);
+  assert.match(html, /@media \(pointer: coarse\)/);                // タッチ向けに大きく
+  assert.match(html, /touch-action: none/);                        // ドラッグ/ピンチを自前で処理
 });

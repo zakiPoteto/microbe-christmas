@@ -355,3 +355,168 @@ test('pairGap/edgeGap は motion 込みの姿勢で測る（motion を外すと�
   assert.notEqual(Sim.pairGap(d, k, 3, 1), Sim.pairGap(noMotion(d), noMotion(k), 3, 1));
   assert.notEqual(Sim.edgeGap(k, 3, 1), Sim.edgeGap(noMotion(k), 3, 1));
 });
+
+// ---------- 顕微鏡操作（view / ピント / 光量） ----------
+const V = CFG.VIEW;
+const deq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));   // vm 由来のオブジェクトは構造だけ比べる
+const view = (z, cx, cy) => ({ z, cx, cy });
+
+test('clampZoom: 範囲内に収まり、NaN/Infinity は等倍', () => {
+  assert.equal(Sim.clampZoom(0.2), V.ZOOM_MIN);
+  assert.equal(Sim.clampZoom(99), V.ZOOM_MAX);
+  assert.equal(Sim.clampZoom(2.5), 2.5);
+  assert.equal(Sim.clampZoom(NaN), 1);
+  assert.equal(Sim.clampZoom(Infinity), 1);
+});
+test('panLimit: 倍率が上がるほど動ける範囲が広がる。等倍でも余白ぶんは動ける', () => {
+  assert.equal(Sim.panLimit(1), V.STAGE_MARGIN);
+  assert.ok(Sim.panLimit(2) > Sim.panLimit(1) && Sim.panLimit(4) > Sim.panLimit(2));
+  assert.ok(near(Sim.panLimit(4), 0.5 * 0.75 + V.STAGE_MARGIN));
+});
+test('clampView: 円の外に出ない・方向は保つ・範囲内はそのまま・入力を変更しない', () => {
+  const v = view(2, 9, 12), copy = JSON.stringify(v);
+  const c = Sim.clampView(v);
+  assert.equal(JSON.stringify(v), copy);
+  assert.ok(near(Math.hypot(c.cx, c.cy), Sim.panLimit(2)));
+  assert.ok(near(c.cx / c.cy, 9 / 12));
+  deq(Sim.clampView(view(2, 0.1, -0.1)), view(2, 0.1, -0.1));
+  deq(Sim.clampView(view(9, NaN, 0)), view(V.ZOOM_MAX, 0, 0));
+});
+test('世界に収まる: どの向きでも 視野の円は 水面(半径0.7)の内側', () => {
+  for (let z = 1; z <= 4; z += 0.5) for (let a = 0; a < 6.3; a += 0.4) {
+    const c = Sim.clampView(view(z, 5 * Math.cos(a), 5 * Math.sin(a)));
+    assert.ok(Math.hypot(c.cx, c.cy) + 0.5 / z <= 0.7 + 1e-9, 'z=' + z);
+  }
+});
+test('panView: +x で右を見る。倍率が高いほど同じ操作での移動が小さい。端でクランプ', () => {
+  assert.ok(near(Sim.panView(view(1, 0, 0), 0.1, 0).cx, 0.1));
+  assert.ok(near(Sim.panView(view(4, 0, 0), 0.1, 0).cx, 0.025));
+  const far = Sim.panView(view(2, 0, 0), 50, 0);
+  assert.ok(near(far.cx, Sim.panLimit(2)));
+  deq(Sim.panView(view(2, 0, 0), NaN, undefined), view(2, 0, 0));
+});
+test('zoomAt: 指した点は動かず、倍率は範囲内、factor が不正なら変えない', () => {
+  const v = view(1.5, 0.05, -0.04), a = { x: 0.3, y: -0.2 };
+  const w0 = { x: v.cx + a.x / v.z, y: v.cy + a.y / v.z };           // 指した点の世界座標
+  const u = Sim.zoomAt(v, 1.6, a.x, a.y);
+  assert.ok(near(u.z, 2.4));
+  assert.ok(near(u.cx + a.x / u.z, w0.x) && near(u.cy + a.y / u.z, w0.y));
+  assert.equal(Sim.zoomAt(v, 1e6, 0, 0).z, V.ZOOM_MAX);
+  assert.equal(Sim.zoomAt(v, 1e-6, 0, 0).z, V.ZOOM_MIN);
+  assert.equal(Sim.zoomAt(v, 0, 0, 0).z, v.z);
+  assert.equal(Sim.zoomAt(v, NaN, 0, 0).z, v.z);
+});
+test('zoomAt: 縮小で端に残らず、クランプされる', () => {
+  const out = Sim.zoomAt(view(4, 0.375, 0), 0.25, 0, 0);
+  assert.equal(out.z, 1);
+  assert.ok(Math.hypot(out.cx, out.cy) <= Sim.panLimit(1) + 1e-9);
+});
+test('倍率表示: z=1 が ×10、z=4 が ×40。対物レンズが範囲に収まる', () => {
+  assert.equal(Sim.magLabel(1), '×10');
+  assert.equal(Sim.magLabel(2), '×20');
+  assert.equal(Sim.magLabel(4), '×40');
+  assert.equal(Sim.magLabel(1.55), '×16');
+  V.OBJECTIVES.forEach((m) => { assert.equal(Sim.magOf(Sim.zOfMag(m)), m); });
+  assert.equal(Sim.zOfMag(400), V.ZOOM_MAX);
+});
+test('viewStep: 目標へ収束して吸着・reduce は即時・入力を変更しない', () => {
+  const t = view(3, 0.2, 0.1);
+  let cur = view(1, 0, 0), n = 0;
+  const copy = JSON.stringify(cur);
+  Sim.viewStep(cur, t, false);
+  assert.equal(JSON.stringify(cur), copy);
+  while (!Sim.viewSettled(cur, t) && n++ < 200) cur = Sim.viewStep(cur, t, false);
+  assert.ok(n < 80, 'n=' + n);
+  deq(Sim.viewStep(cur, t, false), Sim.clampView(t));
+  deq(Sim.viewStep(view(1, 0, 0), t, true), Sim.clampView(t));
+});
+test('toScreen / inView: 視野中心が原点になり、倍率ぶん拡大する。円の外は入らない', () => {
+  const v = view(2, 0.1, 0);
+  deq(Sim.toScreen(v, 0.1, 0, 600), { x: 0, y: 0 });
+  const p = Sim.toScreen(v, 0.2, 0.05, 600);
+  assert.ok(near(p.x, 120) && near(p.y, 60));
+  assert.ok(Sim.inView(v, 0.1, 0.2, 0) && !Sim.inView(v, 0.1, 0.3, 0) && Sim.inView(v, 0.1, 0.3, 0.1));
+});
+test('isDrag: しきい値未満はクリック・以上はドラッグ', () => {
+  assert.ok(!Sim.isDrag(0, 0) && !Sim.isDrag(3, 3) && !Sim.isDrag(NaN, undefined));
+  assert.ok(Sim.isDrag(V.DRAG_PX, 0) && Sim.isDrag(5, 5));
+});
+test('wheelFactor: 上へ回すと拡大・下で縮小・対称・上限あり・不正値は等倍・ctrl は大きく効く', () => {
+  assert.ok(Sim.wheelFactor(-100, 0, false) > 1 && Sim.wheelFactor(100, 0, false) < 1);
+  assert.ok(near(Sim.wheelFactor(-100, 0) * Sim.wheelFactor(100, 0), 1));
+  assert.equal(Sim.wheelFactor(NaN, 0), 1);
+  assert.equal(Sim.wheelFactor(-1e6, 0), Sim.wheelFactor(-120, 0));
+  assert.ok(Sim.wheelFactor(-3, 1) > Sim.wheelFactor(-3, 0));
+  assert.ok(Sim.wheelFactor(-4, 0, true) > Sim.wheelFactor(-4, 0, false));
+});
+test('pinchFactor: 距離比・範囲制限・不正距離は等倍', () => {
+  assert.equal(Sim.pinchFactor(100, 150), 1.5);
+  assert.equal(Sim.pinchFactor(100, 1000), 2);
+  assert.equal(Sim.pinchFactor(100, 1), 0.5);
+  assert.equal(Sim.pinchFactor(0, 100), 1);
+  assert.equal(Sim.pinchFactor(NaN, 100), 1);
+});
+test('blurAmount: ピントが合う位置で 0（最も鮮明）、離れるほど増え、上限あり', () => {
+  const FO = CFG.FOCUS;
+  for (const z of [1, 2, 4]) {
+    assert.equal(Sim.blurAmount(0.5, 0.5, z), 0);
+    let prev = 0;
+    for (let d = 0; d <= 0.5; d += 0.05) {
+      const b = Sim.blurAmount(0.5 + d, 0.5, z);
+      assert.ok(b >= prev - 1e-12, 'monotonic z=' + z);
+      assert.ok(b <= FO.BLUR_MAX);
+      prev = b;
+    }
+    assert.ok(near(Sim.blurAmount(0.2, 0.7, z), Sim.blurAmount(0.7, 0.2, z)), '対称');
+  }
+  assert.ok(Sim.blurAmount(1, 0, 1) > 0);
+});
+test('blurAmount: 倍率が高いほど被写界深度が浅い（同じずれでも ×40 の方がぼける）', () => {
+  assert.equal(Sim.blurAmount(0.5, 0.58, 1), 0);
+  assert.ok(Sim.blurAmount(0.5, 0.58, 4) > 0);
+  assert.ok(Sim.blurAmount(0.5, 0.7, 4) > Sim.blurAmount(0.5, 0.7, 1));
+});
+test('ピント: 各生物の depth が 0..1 で、ピントを合わせるとその生物が最も鮮明（他はぼける）', () => {
+  C.forEach((c) => { assert.ok(c.depth >= 0 && c.depth <= 1, c.id); });
+  new Set(C.map((c) => c.depth)).size === C.length || assert.fail('depth が全員同じ値だとピントの意味がない');
+  C.forEach((c) => {
+    const mine = Sim.blurAmount(c.depth, c.depth, V.ZOOM_MAX);
+    assert.equal(mine, 0);
+    C.filter((o) => o !== c).forEach((o) => assert.ok(Sim.blurAmount(c.depth, o.depth, V.ZOOM_MAX) >= mine));
+  });
+  // 初期ピントでは等倍で全員が鮮明（初期の見た目を変えない）
+  C.forEach((c) => assert.equal(Sim.blurAmount(CFG.FOCUS.DEFAULT, c.depth, 1), 0, c.id));
+});
+test('particleDepth: 0..1。mote は z を使い、他は決定的', () => {
+  const ps = Sim.makeParticles(() => 0.37, CFG.PARTICLE_COUNTS);
+  ps.forEach((p) => { const d = Sim.particleDepth(p); assert.ok(d >= 0 && d <= 1); assert.equal(d, Sim.particleDepth(p)); });
+  assert.equal(Sim.particleDepth({ k: 'mote', z: 0.8 }), 0.8);
+  assert.equal(Sim.particleDepth({ k: 'dust' }), 0);
+});
+test('lightOverlay: 既定は何も重ねない・暗いと黒が濃く・明るいと白が出る・範囲外はクランプ', () => {
+  assert.equal(Sim.lightOverlay(CFG.LIGHT.DEFAULT).alpha, 0);
+  const dark = Sim.lightOverlay(0.2), mid = Sim.lightOverlay(0.6), bright = Sim.lightOverlay(1.2);
+  assert.equal(dark.rgb, '0,0,0');
+  assert.ok(dark.alpha > mid.alpha && mid.alpha > 0 && dark.alpha < 1);
+  assert.notEqual(bright.rgb, '0,0,0');
+  assert.ok(bright.alpha > 0 && bright.alpha < 1);
+  deq(Sim.lightOverlay(-5), dark);
+  deq(Sim.lightOverlay(9), bright);
+  assert.equal(Sim.clampFocus(NaN), CFG.FOCUS.DEFAULT);
+  assert.equal(Sim.clampFocus(3), 1);
+  assert.equal(Sim.clampLight(NaN), 1);
+});
+test('keyAction: 矢印=移動・Q/E=ピント・+/-=倍率・[ ]=光量・0=リセット、他は null（大文字小文字不問）', () => {
+  deq(Sim.keyAction('ArrowLeft').pan, [-V.KEY_PAN, 0]);
+  deq(Sim.keyAction('ArrowDown').pan, [0, V.KEY_PAN]);
+  assert.ok(Sim.keyAction('q').focus < 0 && Sim.keyAction('E').focus > 0);
+  assert.ok(Sim.keyAction('+').zoom > 1 && Sim.keyAction('-').zoom < 1);
+  assert.ok(near(Sim.keyAction('+').zoom * Sim.keyAction('-').zoom, 1));
+  assert.ok(Sim.keyAction('[').light < 0 && Sim.keyAction(']').light > 0);
+  assert.equal(Sim.keyAction('0').reset, true);
+  ['a', 'Enter', ' ', 'Tab', undefined, 5].forEach((k) => assert.equal(Sim.keyAction(k), null, String(k)));
+});
+test('HTML と設定の整合: HTML の対物レンズボタンが CONFIG.VIEW.OBJECTIVES と一致', () => {
+  const btns = [...html.matchAll(/<button[^>]*class="obj"[^>]*id="obj(\d+)"[^>]*data-mag="(\d+)"/g)].map((m) => [+m[1], +m[2]]);
+  deq(btns, V.OBJECTIVES.map((m) => [m, m]));
+});
