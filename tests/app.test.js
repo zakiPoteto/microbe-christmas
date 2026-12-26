@@ -32,7 +32,7 @@ function boot(opts) {
   opts = opts || {};
   const byId = {};
   ['field', 'water', 'slide', 'particleLayer', 'creatures', 'particles', 'lamp', 'card', 'cardName', 'cardText', 'scope', 'magText', 'focus', 'light', 'obj10', 'obj20', 'obj40', 'scaleText', 'scaleLine', 'noteList', 'noteCount', 'noteStamp',
-    'giantLayer', 'potato', 'iris', 'turret', 'turretText', 'ticksText', 'objPlate', 'punch', 'fine', 'stageDir'].forEach((id) => { byId[id] = fakeEl(id); });
+    'iris', 'turret', 'turretText', 'ticksText', 'objPlate', 'fine', 'stageDir'].forEach((id) => { byId[id] = fakeEl(id); });
   // 疑似 canvas: 描画メソッドは何でも受け付け(no-op)、数えたいものだけ数える。shapes = 塗り・線で確定した図形の数（形は問わない）。
   // 群れ(小さな微生物)も粒子と同じ canvas に描くので、shapes / images に含まれる。saves = save() の回数（群れは1体ごとに1回）
   const draws = { arc: 0, shapes: 0, clear: 0, trail: 0, trailNow: 0, trailMax: 0, images: 0, saves: 0, dash: 0, lines: 0 };      // trail: サンタの軌跡の点（描画ごとの最大も記録）
@@ -672,16 +672,12 @@ test('工夫を使い倒しても、リスナー11本・要素数・rAF 1本/フ
 });
 
 // =====================================================================
-// 実際の顕微鏡に寄せる: 群れ（処理集中）・じゃがいものオチ・対物切替・ピント微動・絞り
+// 実際の顕微鏡に寄せる: 群れ（処理集中）・対物切替・ピント微動・絞り
 // =====================================================================
 const CFGA = (a) => a.win.Microbe.Data.CONFIG;
 const SIMA = (a) => a.win.Microbe.Sim;
 const clickAt = (a, x, y, target) => { a.fire(a.byId.field, 'pointerdown', { pointerId: 9, clientX: x, clientY: y, target }); lift(a, 9); };
-const punchOn = (a) => /^punch [ab]$/.test(a.byId.punch.className);
 const imgsLoaded = (a) => a.byId.creatures.children.forEach((b) => { const i = b.children[0]; if (i && !b.dataset.id.startsWith('yeast')) { i.complete = true; i.naturalWidth = 500; i.naturalHeight = 500; } });
-// 時刻 ms の画面上のじゃがいもの山の中心（視野 600px・等倍・パララックスなし）
-const potatoAt = (a, ms) => { const p = SIMA(a).potatoPose(ms / 1000, NaN); return { x: 300 + p.x * 600, y: 300 + p.y * 600 }; };
-
 test('群れ: 30〜60 体を専用の描画だけで出す。600フレーム回してもDOM要素・リスナー・rAF は増えない（処理集中の回避）', () => {
   const a = boot();
   assert.ok(a.win.Microbe.Data.CONFIG.SWARM.MAX <= 60);
@@ -748,79 +744,20 @@ test('流れ・描画: 粒子の屑は fleck/繊維/結晶で、丸い粒の羅�
   assert.ok(lines > P.mote, '不定形の描画が少ない lines=' + lines);
 });
 
-// ---------- ② オチ ----------
-test('オチ: じゃがいもをクリックすると「これでクリぼっち回避ですね」と名前カードが出る。リスナーは増えない', () => {
+// ---------- ② 観察完了（スタンプのみ） ----------
+test('観察完了: 5種を見つけるとスタンプとカード文言が出る。何もない所のクリックでは何も起きない。リスナー・DOM は増えない', () => {
   const a = boot();
   a.step(0);
-  const t = 2000; frames(a, 1, t - 16.7); a.step(t);
-  const before = a.count(), c = potatoAt(a, t);
-  assert.ok(!punchOn(a));
-  clickAt(a, c.x, c.y);
-  assert.ok(punchOn(a), 'オチが出ない');
-  assert.equal(a.byId.punch.textContent, 'これでクリぼっち回避ですね');
-  assert.ok(a.byId.card.classes.has('show'));
-  assert.equal(a.byId.cardName.textContent, CFGA(a).POTATO.name);
-  assert.equal(a.count(), before);
-  assert.equal(a.byId.punch.style.animationDelay, '0ms');
-  const first = a.byId.punch.className;
-  clickAt(a, c.x, c.y);
-  assert.notEqual(a.byId.punch.className, first, '2回目も再生し直す（a/b の切替）');
-});
-test('オチ: 何もない所のクリック・生物の上のクリックでは出ない（生物のクリックはカードだけ）', () => {
-  const a = boot();
-  a.step(0); a.step(2000);
-  const c = potatoAt(a, 2000);
-  clickAt(a, 20, 20);                                                  // 視野の隅の水
-  clickAt(a, 590, 300);
-  assert.ok(!punchOn(a), '空きでオチが出た');
-  clickAt(a, c.x, c.y, a.byId.creatures.children[0]);                  // 生物(.bug)を押した扱い
-  assert.ok(!punchOn(a), '生物の上でオチが出た');
-});
-test('オチ: 観察完了（5種を見つけた）でも出る。最後の1種まで出ず、少し間を置いてから（CSS の遅延）', () => {
-  const a = boot();
-  a.step(0);
-  ['daphnia', 'copepod', 'volvox', 'euglena'].forEach((id) => { clickId(a, id); assert.ok(!punchOn(a), id + ' で出た'); });
+  const before = a.count();
+  clickAt(a, 20, 20);
+  clickAt(a, 300, 300);
+  assert.ok(!a.byId.card.classes.has('show'), '空きでカードが出た');
+  ['daphnia', 'copepod', 'volvox', 'euglena'].forEach((id) => { clickId(a, id); assert.ok(!/観察完了/.test(a.byId.cardText.textContent), id + ' で観察完了'); });
   clickId(a, 'diatom');
-  assert.ok(punchOn(a));
-  assert.equal(a.byId.punch.textContent, 'これでクリぼっち回避ですね');
-  assert.equal(a.byId.punch.style.animationDelay, '900ms');
   assert.match(a.byId.cardText.textContent, /観察完了/);
-  const cls = a.byId.punch.className;
-  clickId(a, 'diatom');                                                // 既出の種を押しても観察完了は再発火しない
-  assert.equal(a.byId.punch.className, cls);
-});
-test('オチ: 群れがじゃがいもに集まる（集まり度が基準から 1 へなめらかに上がる）。処理は増えない', () => {
-  const a = boot();
-  a.step(0);
-  const base = CFGA(a).SWARM.GATHER_BASE, c = potatoAt(a, 100);
-  frames(a, 5);
-  const before = a.count(), made = a.draws.made;
-  clickAt(a, c.x, c.y);
-  const MAX = CFGA(a).SWARM.MAX, s0 = a.draws.saves;
-  frames(a, 300, 1000);                                                // 約5秒 → GATHER_RATE 0.3/秒で 1 に届く
+  assert.equal(a.byId.noteStamp.className, 'nb-stamp on');
+  assert.equal(a.byId.noteStamp.textContent, '観察完了');
   assert.equal(a.count(), before);
-  assert.equal(a.draws.made, made);
-  assert.ok(a.draws.saves - s0 <= 150 * MAX);
-  assert.ok(base < 1);
-});
-test('オチ: reduce-motion でも出る（跳ねは無し・アニメは CSS 側で止まる）', () => {
-  const a = boot({ reduce: true });
-  a.step(0);
-  const c = potatoAt(a, 0);
-  clickAt(a, c.x, c.y);
-  assert.ok(punchOn(a));
-  assert.equal(a.byId.potato.style.transform, a.byId.potato.style.transform);
-  assert.equal(a.win.Microbe.Sim.potatoPose(0, NaN).scale, 1);
-});
-test('じゃがいも: 視野の中で時間とともに漂い（transform が変わる）、書き込みは img 1枚の transform だけ。ズームで実寸が変わる', () => {
-  const a = boot();
-  a.step(0);
-  const t0 = a.byId.potato.style.transform, w0 = a.byId.potato.style.width;
-  assert.match(t0, /^translate\(.*\) rotate\(.*\) scale\(.*\) translate\(-54\.4%,-44\.8%\)$/);
-  frames(a, 200, 1000);
-  assert.notEqual(a.byId.potato.style.transform, t0, '漂っていない');
-  objective(a, 40); frames(a, 200, 5000);
-  assert.ok(parseInt(a.byId.potato.style.width, 10) > parseInt(w0, 10) * 3, '×40 で実寸が大きくならない');
 });
 
 // ---------- ④ 顕微鏡らしい操作 ----------
@@ -926,11 +863,11 @@ test('背景・顕微鏡の手がかり: 倍率ごとに刻印と1目盛の実�
   objective(a, 20); frames(a, 200);
   assert.equal(a.byId.objPlate.textContent, 'PLAN 20× / 0.40');
   assert.equal(a.byId.ticksText.textContent, '1目盛 10 µm');
-  const writes = []; ['objPlate', 'ticksText', 'iris', 'potato'].forEach((id) => { let v = a.byId[id].textContent; Object.defineProperty(a.byId[id], 'textContent', { get: () => v, set: (x) => { writes.push(id); v = x; } }); });
+  const writes = []; ['objPlate', 'ticksText', 'iris'].forEach((id) => { let v = a.byId[id].textContent; Object.defineProperty(a.byId[id], 'textContent', { get: () => v, set: (x) => { writes.push(id); v = x; } }); });
   frames(a, 100, 8000);
   assert.deepEqual(writes, [], '静止中に表示を書き直している');
 });
-test('全部使い倒しても、リスナー11本・DOM要素数・rAF 1本/フレームは変わらない（群れ・じゃがいも・対物切替・微動・絞り・オチ）', () => {
+test('全部使い倒しても、リスナー11本・DOM要素数・rAF 1本/フレームは変わらない（群れ・対物切替・微動・絞り）', () => {
   const a = boot();
   a.step(0); imgsLoaded(a); frames(a, 30, 100);
   const before = a.count(), kids = a.byId.creatures.children.length, fieldKids = a.byId.field.children.length;
@@ -941,7 +878,7 @@ test('全部使い倒しても、リスナー11本・DOM要素数・rAF 1本/フ
     a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: String(((i % 21) - 10) / 10) } });
     a.fire(a.byId.scope, 'input', { target: { id: 'light', value: String(0.2 + (i % 11) / 10) } });
     keyDown(a, i % 2 ? '.' : ',');
-    const c = potatoAt(a, 1000); clickAt(a, c.x, c.y);
+    clickAt(a, 300, 300);
     if (i % 5 === 0) a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('b'), { className: 'stagedir' }) });
   }
   frames(a, 60, 2000);
