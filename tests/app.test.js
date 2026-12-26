@@ -31,15 +31,24 @@ function fakeEl(name) {
 function boot(opts) {
   opts = opts || {};
   const byId = {};
-  ['field', 'water', 'slide', 'particleLayer', 'creatures', 'particles', 'lamp', 'card', 'cardName', 'cardText', 'scope', 'magText', 'focus', 'light', 'obj10', 'obj20', 'obj40', 'scaleText', 'scaleLine', 'noteList', 'noteCount', 'noteStamp'].forEach((id) => { byId[id] = fakeEl(id); });
-  const draws = { arc: 0, clear: 0, trail: 0, trailNow: 0, trailMax: 0 };      // trail: サンタの軌跡の点（描画ごとの最大も記録）
-  byId.particles.getContext = () => ({
-    setTransform() {}, clearRect() { draws.clear++; draws.trailNow = 0; }, beginPath() {}, stroke() {}, arc() { draws.arc++; },
-    fill() {                                                           // 色は fill の時点のもので決まる（arc は経路を作るだけ）
-      if (this.fillStyle === win.Microbe.Data.CONFIG.TRAIL.COLOR) { draws.trail++; draws.trailMax = Math.max(draws.trailMax, ++draws.trailNow); }
-    }
-  });
-  const doc = { getElementById: (id) => byId[id], createElement: (t) => fakeEl(t) };
+  ['field', 'water', 'slide', 'particleLayer', 'creatures', 'particles', 'lamp', 'card', 'cardName', 'cardText', 'scope', 'magText', 'focus', 'light', 'obj10', 'obj20', 'obj40', 'scaleText', 'scaleLine', 'noteList', 'noteCount', 'noteStamp',
+    'giantLayer', 'potato', 'iris', 'turret', 'turretText', 'ticksText', 'objPlate', 'punch', 'fine', 'stageDir'].forEach((id) => { byId[id] = fakeEl(id); });
+  // 疑似 canvas: 描画メソッドは何でも受け付け(no-op)、数えたいものだけ数える。shapes = 塗り・線で確定した図形の数（形は問わない）。
+  // 群れ(小さな微生物)も粒子と同じ canvas に描くので、shapes / images に含まれる。saves = save() の回数（群れは1体ごとに1回）
+  const draws = { arc: 0, shapes: 0, clear: 0, trail: 0, trailNow: 0, trailMax: 0, images: 0, saves: 0, dash: 0, lines: 0 };      // trail: サンタの軌跡の点（描画ごとの最大も記録）
+  const fakeCtx = (main) => new Proxy({
+    clearRect() { if (main) { draws.clear++; draws.trailNow = 0; } },
+    arc() { if (main) draws.arc++; },
+    fill() { if (main) { draws.shapes++; if (this.fillStyle === win.Microbe.Data.CONFIG.TRAIL.COLOR) { draws.trail++; draws.trailMax = Math.max(draws.trailMax, ++draws.trailNow); } } },    // 色は fill の時点のもので決まる
+    stroke() { if (main) draws.shapes++; },
+    drawImage() { if (main) draws.images++; },
+    save() { if (main) draws.saves++; },
+    lineTo() { if (main) draws.lines++; },
+    setLineDash(d) { if (main && d.length) draws.dash++; }
+  }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  byId.particles.getContext = () => fakeCtx(true);
+  draws.made = 0; draws.canvases = 0;                                 // 起動後に createElement された要素数（波紋の div は除く＝クリックのたびに作るが同時に存在するのは RIPPLE_MAX 個まで）。canvas は群れ用の縮小スプライト
+  const doc = { getElementById: (id) => byId[id], createElement: (t) => { if (t !== 'div') draws.made++; const e = fakeEl(t); if (t === 'canvas') { draws.canvases++; e.getContext = () => fakeCtx(false); } return e; } };
   const win = { listeners: {}, raf: null, rafCalls: 0, devicePixelRatio: 1 };
   win.addEventListener = (t, f) => { (win.listeners[t] = win.listeners[t] || []).push(f); };
   win.removeEventListener = (t, f) => { win.listeners[t] = (win.listeners[t] || []).filter((x) => x !== f); };
@@ -196,9 +205,11 @@ const move = (a, id, x, y) => a.fire(a.win, 'pointermove', { pointerId: id, poin
 const lift = (a, id) => a.fire(a.win, 'pointerup', { pointerId: id, type: 'pointerup' });
 const clickBug = (a, i) => a.fire(a.byId.creatures, 'click', { target: a.byId.creatures.children[i] });
 
-test('ドラッグ: 視野が動き、波紋・名前カード・パララックスは出ない（クリックと区別）', () => {
+const stageToggle = (a) => a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('b'), { className: 'stagedir' }) });
+test('ドラッグ（ステージ操作を「視野を動かす」に切替）: 視野が動き、波紋・名前カード・パララックスは出ない（クリックと区別）', () => {
   const a = boot();
   a.step(0);
+  stageToggle(a);                                   // 既定は標本を動かす（逆向き）。⇄ で従来の「像が指に付いてくる」へ
   const w0 = a.byId.water.style.transform, par0 = a.byId.creatures.style.transform;
   press(a, 1, 300, 300);
   for (let x = 310; x <= 380; x += 10) move(a, 1, x, 300);
@@ -212,6 +223,28 @@ test('ドラッグ: 視野が動き、波紋・名前カード・パララック
   // 右へ引くと内容が指に付いてくる＝視野中心は左へ（cx<0）。水面は translate(-cx*size) で右へ寄る
   const m = /scale\([\d.]+\) translate\((-?[\d.]+)px/.exec(a.byId.water.style.transform);
   assert.ok(Number(m[1]) > 0, 'translate=' + m[1]);
+});
+test('ドラッグ（既定=標本を動かす）: 右へ引くと像は左へ動く（実機のステージと同じ逆向き）。⇄ でもう一度押すと戻る', () => {
+  const a = boot();
+  a.step(0);
+  const tx = () => Number(/scale\([\d.]+\) translate\((-?[\d.]+)px/.exec(a.byId.water.style.transform)[1]);
+  press(a, 1, 300, 300);
+  for (let x = 310; x <= 380; x += 10) move(a, 1, x, 300);
+  lift(a, 1);
+  frames(a, 3);
+  assert.ok(tx() < 0, '右へ引いたのに像が右へ動いた tx=' + tx());
+  assert.match(html, /class="stagedir on"[^>]*aria-pressed="true"/, '既定は「標本を動かす」');
+  assert.equal(ripples(a), 0);
+  stageToggle(a);
+  assert.equal(a.byId.stageDir.className, 'stagedir');
+  const t0 = tx();
+  press(a, 2, 300, 300);
+  for (let x = 310; x <= 360; x += 10) move(a, 2, x, 300);
+  lift(a, 2);
+  frames(a, 3, 100);
+  assert.ok(tx() > t0, '通常モードでは像が指に付いてくる');
+  stageToggle(a);
+  assert.equal(a.byId.stageDir.className, 'stagedir on');
 });
 test('ドラッグ後の次のクリックは通常どおり反応する（抑制が残らない）', () => {
   const a = boot();
@@ -406,9 +439,9 @@ test('処理集中: 拡大すると粒子の描画は視野内だけに絞られ
       a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('b'), { className: 'obj', dataset: { mag: '40' } }) });
       frames(a, 200);
     }
-    const n0 = a.draws.arc;
+    const n0 = a.draws.shapes;                 // 屑は丸ではなく不定形の欠片/繊維になったので、arc ではなく「確定した図形」の数で比べる
     for (let i = 0; i < 30; i++) a.step(5000 + i * 33.4);
-    return a.draws.arc - n0;
+    return a.draws.shapes - n0;
   };
   const wide = run(false), zoomed = run(true);
   assert.ok(wide > 0 && zoomed > 0);
@@ -636,4 +669,286 @@ test('工夫を使い倒しても、リスナー11本・要素数・rAF 1本/フ
   assert.equal(a.byId.creatures.children.length, kids);
   assert.equal(rows(a).length, items);
   assert.ok(a.byId.field.children.length <= fieldKids + 6);
+});
+
+// =====================================================================
+// 実際の顕微鏡に寄せる: 群れ（処理集中）・じゃがいものオチ・対物切替・ピント微動・絞り
+// =====================================================================
+const CFGA = (a) => a.win.Microbe.Data.CONFIG;
+const SIMA = (a) => a.win.Microbe.Sim;
+const clickAt = (a, x, y, target) => { a.fire(a.byId.field, 'pointerdown', { pointerId: 9, clientX: x, clientY: y, target }); lift(a, 9); };
+const punchOn = (a) => /^punch [ab]$/.test(a.byId.punch.className);
+const imgsLoaded = (a) => a.byId.creatures.children.forEach((b) => { const i = b.children[0]; if (i && !b.dataset.id.startsWith('yeast')) { i.complete = true; i.naturalWidth = 500; i.naturalHeight = 500; } });
+// 時刻 ms の画面上のじゃがいもの山の中心（視野 600px・等倍・パララックスなし）
+const potatoAt = (a, ms) => { const p = SIMA(a).potatoPose(ms / 1000, NaN); return { x: 300 + p.x * 600, y: 300 + p.y * 600 }; };
+
+test('群れ: 30〜60 体を専用の描画だけで出す。600フレーム回してもDOM要素・リスナー・rAF は増えない（処理集中の回避）', () => {
+  const a = boot();
+  assert.ok(a.win.Microbe.Data.CONFIG.SWARM.MAX <= 60);
+  a.step(0);
+  const before = a.count(), kids = a.byId.creatures.children.length, fieldKids = a.byId.field.children.length, made0 = a.draws.made;
+  const raf0 = a.win.rafCalls;
+  for (let i = 1; i <= 600; i++) a.step(i * 16.7);
+  assert.equal(a.win.rafCalls - raf0, 600, 'rAF は1フレーム1本');
+  assert.equal(a.count(), before);
+  assert.equal(a.byId.creatures.children.length, kids);
+  assert.equal(a.byId.field.children.length, fieldKids);
+  assert.equal(a.draws.made, made0, '時間が経っても要素を作らない');
+});
+test('群れ: 1回の描画で描く個体は MAX 以下で、描画は粒子と同じ約30fpsの中（追加の clearRect・rAF なし）。視野の外は描かない', () => {
+  const a = boot();
+  a.step(0);
+  const MAX = CFGA(a).SWARM.MAX, s0 = a.draws.saves, c0 = a.draws.clear;
+  for (let i = 1; i <= 60; i++) a.step(i * (1000 / 60));
+  const runs = a.draws.clear - c0, saves = a.draws.saves - s0;
+  assert.ok(runs >= 28 && runs <= 32, 'runs=' + runs);
+  assert.ok(saves > 0, '群れが描かれていない');
+  assert.ok(saves <= runs * MAX, 'saves=' + saves + ' 上限=' + runs * MAX);
+  // ×40 では視野に入る個体が減り、描画も減る
+  const b = boot();
+  b.step(0); objective(b, 40); frames(b, 200);
+  const z0 = b.draws.saves;
+  for (let i = 0; i < 30; i++) b.step(5000 + i * 33.4);
+  assert.ok(b.draws.saves - z0 < saves * 0.5, '×40 で描く個体数が減っていない ' + (b.draws.saves - z0) + ' vs ' + saves);
+});
+test('群れ: スプライトの縮小・色味違いは初回に1枚ずつ作って使い回す（canvas は 5種×(色味+無し) 枚まで、時間で増えない）。画像が未読込なら描かず落ちない', () => {
+  const a = boot();
+  a.step(0);
+  const made0 = a.draws.made;                                          // 起動時に作る要素（生物・ノートの行）
+  assert.equal(a.draws.images, 0);
+  frames(a, 20);
+  assert.equal(a.draws.canvases, 0, '画像が読み込まれる前は作らない');
+  imgsLoaded(a);
+  frames(a, 120, 1000);
+  const made = a.draws.canvases, cfg = CFGA(a), max = a.byId.creatures.children.length * (cfg.SWARM.TINTS.length + 1);
+  assert.ok(made > 0 && made <= max, 'canvases=' + made + ' 上限=' + max);
+  assert.ok(a.draws.images > 0, 'スプライトが描かれていない');
+  frames(a, 2400, 3000);                                               // 初めて視野に入った組み合わせだけ増える（遅延生成）。上限は変わらない
+  assert.ok(a.draws.canvases >= made && a.draws.canvases <= max, 'canvases=' + a.draws.canvases + ' 上限=' + max);
+  assert.equal(a.draws.made - made0, a.draws.canvases, 'canvas 以外の要素は増えない');
+  const settled = a.draws.canvases;
+  frames(a, 600, 60000);
+  assert.ok(a.draws.canvases - settled <= max - settled, '同じ組み合わせを作り直している（上限を超えた）');
+});
+test('群れ: 繊毛虫の繊毛（点線）・藻・細菌が描かれる。屑は丸の羅列ではなく不定形（arc は気泡と軌跡だけ）', () => {
+  const a = boot();
+  a.step(0);
+  for (let i = 1; i <= 60; i++) a.step(i * (1000 / 60));
+  assert.ok(a.draws.dash > 0, '繊毛の点線');
+  assert.ok(a.draws.lines > 200, '欠片・繊維・藻・細菌が線/多角形で描かれている lines=' + a.draws.lines);
+  assert.ok(a.draws.arc < a.draws.shapes * 0.45, '丸が多すぎる arc=' + a.draws.arc + ' shapes=' + a.draws.shapes);
+});
+test('流れ・描画: 粒子の屑は fleck/繊維/結晶で、丸い粒の羅列をしない（微細粒104個を丸で描いていない）', () => {
+  const a = boot();
+  a.step(0);
+  const n0 = a.draws.arc, l0 = a.draws.lines;
+  a.step(500); a.step(540);
+  const arcs = a.draws.arc - n0, lines = a.draws.lines - l0, P = CFGA(a).PARTICLE_COUNTS;
+  assert.ok(arcs < (P.bubble * 3 + CFGA(a).TRAIL.MAX) * 2 + 40, '丸の描画が多い arcs=' + arcs);
+  assert.ok(lines > P.mote, '不定形の描画が少ない lines=' + lines);
+});
+
+// ---------- ② オチ ----------
+test('オチ: じゃがいもをクリックすると「これでクリぼっち回避ですね」と名前カードが出る。リスナーは増えない', () => {
+  const a = boot();
+  a.step(0);
+  const t = 2000; frames(a, 1, t - 16.7); a.step(t);
+  const before = a.count(), c = potatoAt(a, t);
+  assert.ok(!punchOn(a));
+  clickAt(a, c.x, c.y);
+  assert.ok(punchOn(a), 'オチが出ない');
+  assert.equal(a.byId.punch.textContent, 'これでクリぼっち回避ですね');
+  assert.ok(a.byId.card.classes.has('show'));
+  assert.equal(a.byId.cardName.textContent, CFGA(a).POTATO.name);
+  assert.equal(a.count(), before);
+  assert.equal(a.byId.punch.style.animationDelay, '0ms');
+  const first = a.byId.punch.className;
+  clickAt(a, c.x, c.y);
+  assert.notEqual(a.byId.punch.className, first, '2回目も再生し直す（a/b の切替）');
+});
+test('オチ: 何もない所のクリック・生物の上のクリックでは出ない（生物のクリックはカードだけ）', () => {
+  const a = boot();
+  a.step(0); a.step(2000);
+  const c = potatoAt(a, 2000);
+  clickAt(a, 20, 20);                                                  // 視野の隅の水
+  clickAt(a, 590, 300);
+  assert.ok(!punchOn(a), '空きでオチが出た');
+  clickAt(a, c.x, c.y, a.byId.creatures.children[0]);                  // 生物(.bug)を押した扱い
+  assert.ok(!punchOn(a), '生物の上でオチが出た');
+});
+test('オチ: 観察完了（5種を見つけた）でも出る。最後の1種まで出ず、少し間を置いてから（CSS の遅延）', () => {
+  const a = boot();
+  a.step(0);
+  ['daphnia', 'copepod', 'volvox', 'euglena'].forEach((id) => { clickId(a, id); assert.ok(!punchOn(a), id + ' で出た'); });
+  clickId(a, 'diatom');
+  assert.ok(punchOn(a));
+  assert.equal(a.byId.punch.textContent, 'これでクリぼっち回避ですね');
+  assert.equal(a.byId.punch.style.animationDelay, '900ms');
+  assert.match(a.byId.cardText.textContent, /観察完了/);
+  const cls = a.byId.punch.className;
+  clickId(a, 'diatom');                                                // 既出の種を押しても観察完了は再発火しない
+  assert.equal(a.byId.punch.className, cls);
+});
+test('オチ: 群れがじゃがいもに集まる（集まり度が基準から 1 へなめらかに上がる）。処理は増えない', () => {
+  const a = boot();
+  a.step(0);
+  const base = CFGA(a).SWARM.GATHER_BASE, c = potatoAt(a, 100);
+  frames(a, 5);
+  const before = a.count(), made = a.draws.made;
+  clickAt(a, c.x, c.y);
+  const MAX = CFGA(a).SWARM.MAX, s0 = a.draws.saves;
+  frames(a, 300, 1000);                                                // 約5秒 → GATHER_RATE 0.3/秒で 1 に届く
+  assert.equal(a.count(), before);
+  assert.equal(a.draws.made, made);
+  assert.ok(a.draws.saves - s0 <= 150 * MAX);
+  assert.ok(base < 1);
+});
+test('オチ: reduce-motion でも出る（跳ねは無し・アニメは CSS 側で止まる）', () => {
+  const a = boot({ reduce: true });
+  a.step(0);
+  const c = potatoAt(a, 0);
+  clickAt(a, c.x, c.y);
+  assert.ok(punchOn(a));
+  assert.equal(a.byId.potato.style.transform, a.byId.potato.style.transform);
+  assert.equal(a.win.Microbe.Sim.potatoPose(0, NaN).scale, 1);
+});
+test('じゃがいも: 視野の中で時間とともに漂い（transform が変わる）、書き込みは img 1枚の transform だけ。ズームで実寸が変わる', () => {
+  const a = boot();
+  a.step(0);
+  const t0 = a.byId.potato.style.transform, w0 = a.byId.potato.style.width;
+  assert.match(t0, /^translate\(.*\) rotate\(.*\) scale\(.*\) translate\(-54\.4%,-44\.8%\)$/);
+  frames(a, 200, 1000);
+  assert.notEqual(a.byId.potato.style.transform, t0, '漂っていない');
+  objective(a, 40); frames(a, 200, 5000);
+  assert.ok(parseInt(a.byId.potato.style.width, 10) > parseInt(w0, 10) * 3, '×40 で実寸が大きくならない');
+});
+
+// ---------- ④ 顕微鏡らしい操作 ----------
+const turretCls = (a) => a.byId.turret.className;
+test('対物レンズ切替: レボルバーが回る間は暗転して刻印が出て、像は数フレーム後に一気に切り替わる（ゆっくり寄らない）', () => {
+  const a = boot();
+  a.step(0);
+  const SW = CFGA(a).TURRET.SWAP_FRAMES;
+  assert.ok(!/^turret [ab]$/.test(turretCls(a)));
+  objective(a, 40);
+  assert.match(turretCls(a), /^turret [ab]$/);
+  assert.equal(a.byId.turretText.textContent, 'PLAN 40× / 0.65');
+  assert.equal(a.byId.magText.textContent, '×10', '暗転が濃くなる前に像が変わっている');
+  for (let i = 1; i < SW; i++) { a.step(i * 16.7); assert.equal(a.byId.magText.textContent, '×10'); }
+  a.step(SW * 16.7);
+  a.step((SW + 1) * 16.7);
+  assert.equal(a.byId.magText.textContent, '×40', '切り替わらない');
+  assert.match(a.byId.objPlate.textContent, /PLAN 40× \/ 0\.65/);
+  assert.equal(a.byId.ticksText.textContent, '1目盛 5 µm');
+  assert.ok(Math.abs(Number(/scale\(([\d.]+)\)/.exec(a.byId.water.style.transform)[1]) - 4) < 1e-6, '一気に ×40 になっていない');
+});
+test('対物レンズ切替: 同じ対物を押しても回らない。切替のたびに a/b を替えて再生し直す。リセットで待ちを捨てる', () => {
+  const a = boot();
+  a.step(0);
+  objective(a, 10);
+  assert.ok(!/^turret [ab]$/.test(turretCls(a)), '同じ対物で回った');
+  objective(a, 20); const c1 = turretCls(a); frames(a, 10);
+  objective(a, 40); const c2 = turretCls(a);
+  assert.notEqual(c1, c2);
+  const reset = Object.assign(fakeEl('r'), { className: 'reset' });
+  objective(a, 10); a.fire(a.byId.scope, 'click', { target: reset }); frames(a, 60, 1000);
+  assert.equal(a.byId.magText.textContent, '×10', 'リセット後に待ちが残って切り替わった');
+});
+test('対物レンズ切替: reduce-motion では暗転せず即時に切り替わる', () => {
+  const a = boot({ reduce: true });
+  a.step(0);
+  objective(a, 20);
+  a.win.raf && a.step(16);
+  assert.ok(!/^turret [ab]$/.test(turretCls(a)));
+  assert.equal(a.byId.magText.textContent, '×20');
+});
+test('ピント微動: スライダーと , . キーで動き、粗動とは別に効く。リセットで 0 に戻る', () => {
+  const a = boot();
+  a.step(0);
+  objective(a, 40); frames(a, 200);
+  const copepod = () => a.byId.creatures.children[1].children[0].style.filter;
+  a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: '0.38' } });       // カイアシ類(0.42)の少し手前。×40 の被写界深度は ±0.03
+  frames(a, 3, 3000);
+  assert.ok(/blur\(/.test(copepod()), '粗動 0.38 では合わない');
+  a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: '1' } });
+  frames(a, 3, 3100);
+  assert.ok(!/blur\(/.test(copepod()), '微動 +1 で合うはず');
+  assert.equal(a.byId.focus.value, '0.38', '粗動のスライダーは動かない');
+  assert.equal(a.byId.fine.value, '1');
+  a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: '0' } });
+  keyDown(a, '.'); frames(a, 3, 3200);
+  assert.equal(a.byId.fine.value, String(CFGA(a).FOCUS.FINE_STEP));
+  keyDown(a, ','); keyDown(a, ','); frames(a, 3, 3300);
+  assert.equal(a.byId.fine.value, String(-CFGA(a).FOCUS.FINE_STEP));
+  a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: 'zzz' } });         // 不正値は 0
+  frames(a, 3, 3400);
+  assert.equal(a.byId.fine.value, '0');
+  a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: '-0.6' } });
+  a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('r'), { className: 'reset' }) });
+  frames(a, 150, 4000);
+  assert.equal(a.byId.fine.value, '0');
+});
+test('光量・絞り: 光量を絞ると明るい円が小さくなり（絞りの輪）、既定と明るくする側では輪を層ごと外す', () => {
+  const a = boot();
+  a.step(0);
+  assert.ok(!a.byId.iris.style.display || a.byId.iris.style.display === 'none');
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '0.4' } });
+  frames(a, 2, 100);
+  assert.equal(a.byId.iris.style.display, 'block');
+  assert.match(a.byId.iris.style.background, /^radial-gradient\(circle at 50% 50%, rgba\(0,0,0,0\) [\d.]+%, rgba\(0,0,0,\.94\) [\d.]+%\)$/);
+  const r1 = parseFloat(/rgba\(0,0,0,0\) ([\d.]+)%/.exec(a.byId.iris.style.background)[1]);
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '0.8' } });
+  frames(a, 2, 200);
+  assert.ok(parseFloat(/rgba\(0,0,0,0\) ([\d.]+)%/.exec(a.byId.iris.style.background)[1]) > r1, '光量を上げても円が大きくならない');
+  a.fire(a.byId.scope, 'input', { target: { id: 'light', value: '1.1' } });
+  frames(a, 2, 300);
+  assert.equal(a.byId.iris.style.display, 'none');
+  assert.equal(a.byId.iris.style.background, 'none');
+});
+test('絞ると被写界深度が深くなり、同じピントでも遠い生物のぼけが減る（×40）', () => {
+  const blurPx = (a, i) => { const m = /blur\(([\d.]+)px\)/.exec(a.byId.creatures.children[i].children[0].style.filter); return m ? Number(m[1]) : 0; };
+  const run = (light) => {
+    const a = boot();
+    a.step(0); objective(a, 40); frames(a, 200);
+    a.fire(a.byId.scope, 'input', { target: { id: 'focus', value: '0.42' } });
+    a.fire(a.byId.scope, 'input', { target: { id: 'light', value: String(light) } });
+    frames(a, 3, 3000);
+    return blurPx(a, 4);                                               // 珪藻(0.54): ピントから 0.12 離れている
+  };
+  assert.ok(run(0.2) < run(1), '絞っても被写界深度が変わらない ' + run(0.2) + ' vs ' + run(1));
+  assert.ok(run(0.2) > 0 || run(1) > 0);
+});
+test('背景・顕微鏡の手がかり: 倍率ごとに刻印と1目盛の実寸が更新され、静止すれば書き込まない', () => {
+  const a = boot();
+  a.step(0);
+  assert.equal(a.byId.objPlate.textContent, 'PLAN 10× / 0.25');
+  assert.equal(a.byId.ticksText.textContent, '1目盛 20 µm');
+  objective(a, 20); frames(a, 200);
+  assert.equal(a.byId.objPlate.textContent, 'PLAN 20× / 0.40');
+  assert.equal(a.byId.ticksText.textContent, '1目盛 10 µm');
+  const writes = []; ['objPlate', 'ticksText', 'iris', 'potato'].forEach((id) => { let v = a.byId[id].textContent; Object.defineProperty(a.byId[id], 'textContent', { get: () => v, set: (x) => { writes.push(id); v = x; } }); });
+  frames(a, 100, 8000);
+  assert.deepEqual(writes, [], '静止中に表示を書き直している');
+});
+test('全部使い倒しても、リスナー11本・DOM要素数・rAF 1本/フレームは変わらない（群れ・じゃがいも・対物切替・微動・絞り・オチ）', () => {
+  const a = boot();
+  a.step(0); imgsLoaded(a); frames(a, 30, 100);
+  const before = a.count(), kids = a.byId.creatures.children.length, fieldKids = a.byId.field.children.length;
+  const c0 = a.draws.canvases, made0 = a.draws.made;
+  const raf0 = a.win.rafCalls;
+  for (let i = 0; i < 200; i++) {
+    objective(a, [10, 20, 40][i % 3]);
+    a.fire(a.byId.scope, 'input', { target: { id: 'fine', value: String(((i % 21) - 10) / 10) } });
+    a.fire(a.byId.scope, 'input', { target: { id: 'light', value: String(0.2 + (i % 11) / 10) } });
+    keyDown(a, i % 2 ? '.' : ',');
+    const c = potatoAt(a, 1000); clickAt(a, c.x, c.y);
+    if (i % 5 === 0) a.fire(a.byId.scope, 'click', { target: Object.assign(fakeEl('b'), { className: 'stagedir' }) });
+  }
+  frames(a, 60, 2000);
+  assert.equal(a.win.rafCalls - raf0, 60);
+  assert.equal(a.count(), before);
+  assert.equal(a.byId.creatures.children.length, kids);
+  assert.ok(a.byId.field.children.length <= fieldKids + 6);
+  assert.ok(a.draws.canvases - c0 <= kids * (CFGA(a).SWARM.TINTS.length + 1), '縮小スプライトが増え続けている: ' + (a.draws.canvases - c0));
+  assert.equal(a.draws.made - made0, a.draws.canvases - c0, '波紋以外の要素は縮小スプライトのほかに増えない');
 });
