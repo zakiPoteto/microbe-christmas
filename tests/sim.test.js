@@ -520,3 +520,119 @@ test('HTML と設定の整合: HTML の対物レンズボタンが CONFIG.VIEW.O
   const btns = [...html.matchAll(/<button[^>]*class="obj"[^>]*id="obj(\d+)"[^>]*data-mag="(\d+)"/g)].map((m) => [+m[1], +m[2]]);
   deq(btns, V.OBJECTIVES.map((m) => [m, m]));
 });
+
+// ---------- 観察の工夫（純粋関数） ----------
+test('scaleBar: ×10 は 200 µm、×40 は 100 µm。どの倍率・視野サイズでも視野の1/4以下で、倍率が上がるほど短くなる', () => {
+  assert.equal(JSON.stringify(Sim.scaleBar(1, 600)), JSON.stringify({ um: 200, px: 60, label: '200 µm' }));
+  assert.equal(JSON.stringify(Sim.scaleBar(4, 600)), JSON.stringify({ um: 100, px: 120, label: '100 µm' }));
+  // 上限ちょうどになる視野サイズ（804px など）でも浮動小数点の誤差で 1段短くならない
+  for (let size = 300; size <= 1600; size++) assert.equal(Sim.scaleBar(4, size).um, 100, 'size=' + size);
+  [300, 600, 900, 1400].forEach((size) => {
+    let prev = Infinity;
+    for (let z = 1; z <= 4; z += 0.05) {
+      const b = Sim.scaleBar(z, size);
+      assert.ok(b.px <= size * CFG.SCALE.MAX_FRAC + 1, 'z=' + z + ' size=' + size + ' px=' + b.px);
+      assert.ok(b.px >= 1 && CFG.SCALE.STEPS.includes(b.um));
+      assert.ok(b.um <= prev, '倍率が上がるのに長くなった');
+      prev = b.um;
+    }
+  });
+});
+test('scaleBar: 不正な入力でも落ちず、有限の長さを返す', () => {
+  [[NaN, 600], [1, 0], [1, NaN], [Infinity, 600], [-3, 600]].forEach(([z, s]) => {
+    const b = Sim.scaleBar(z, s);
+    assert.ok(Number.isFinite(b.px) && b.px >= 0 && typeof b.label === 'string', z + ',' + s);
+  });
+});
+test('addNote: 同じ種は最初の記録のまま（同じ配列を返す）。入力は変更しない', () => {
+  const a = [], n1 = Sim.addNote(a, { id: 'x', name: 'X', time: '10:00', mag: '×10' });
+  assert.equal(a.length, 0);
+  assert.equal(n1.length, 1);
+  assert.equal(Sim.addNote(n1, { id: 'x', name: 'X', time: '11:11', mag: '×40' }), n1);
+  const n2 = Sim.addNote(n1, { id: 'y', name: 'Y', time: '10:05', mag: '×20' });
+  assert.deepEqual(n2.map((n) => n.id), ['x', 'y']);
+  assert.equal(n2[0].time, '10:00');
+});
+test('clockLabel: 0埋めの HH:MM', () => {
+  assert.equal(Sim.clockLabel(9, 5), '09:05');
+  assert.equal(Sim.clockLabel(23, 59), '23:59');
+  assert.equal(Sim.clockLabel(0, 0), '00:00');
+});
+test('noteProgress: 5種で完了。隠し微生物と未知の id は5種に数えない', () => {
+  const mk = (ids) => ids.map((id) => ({ id }));
+  const j = (x) => JSON.stringify(x);
+  assert.equal(j(Sim.noteProgress([])), j({ found: 0, total: 5, complete: false, secret: false }));
+  assert.equal(j(Sim.noteProgress(mk(['yeast']))), j({ found: 0, total: 5, complete: false, secret: true }));
+  assert.equal(Sim.noteProgress(mk(['daphnia', 'copepod', 'volvox', 'euglena', 'yeast', 'zzz'])).complete, false);
+  const all = Sim.noteProgress(mk(C.map((c) => c.id)));
+  assert.equal(all.complete, true);
+  assert.equal(all.secret, false);
+});
+test('secretState: 等倍では見えない。×40 で奥行きにピントが合えば見えて触れ、外れるほど薄れて消える', () => {
+  const S = Data.SECRET;
+  [0, 0.3, S.depth, 1].forEach((f) => assert.equal(Sim.secretState(1, f).opacity, 0, 'z=1 focus=' + f));
+  assert.equal(Sim.secretState(2, S.depth).opacity, 0, '×20 でも見えない');
+  const hit = Sim.secretState(4, S.depth);
+  assert.equal(hit.opacity, 1);
+  assert.equal(hit.clickable, true);
+  assert.equal(hit.blur, 0);
+  let prev = 1;
+  for (let d = 0; d <= 0.3; d += 0.01) {
+    const o = Sim.secretState(4, S.depth - d).opacity;
+    assert.ok(o <= prev + 1e-9, '離れるほど薄い');
+    prev = o;
+  }
+  assert.equal(Sim.secretState(4, S.depth - 0.2).opacity, 0);
+  assert.equal(Sim.secretState(4, S.depth + 0.2).opacity, 0);
+  assert.equal(Sim.secretState(4, S.depth - 0.2).clickable, false);
+  assert.ok(Sim.secretState(3.4, S.depth).opacity > 0, '×34 では見え始める');
+  assert.equal(Sim.secretState(3.3, S.depth).clickable, false, '見え始めでは触れない');
+  const z40 = Sim.secretState(4, S.depth - CFG.FOCUS.DOF / 4 - 0.02);   // 被写界深度のすぐ外は薄い像
+  assert.ok(z40.opacity > 0 && z40.opacity < 1);
+  [NaN, undefined, Infinity].forEach((v) => assert.ok(Number.isFinite(Sim.secretState(v, v).opacity)));
+});
+test('trailPush: 上限 MAX を超えず、TTL を過ぎた点は捨て、入力を変更しない', () => {
+  const T = CFG.TRAIL;
+  let tr = [], frozen;
+  for (let i = 0; i < 1000; i++) {
+    frozen = JSON.stringify(tr);
+    const next = Sim.trailPush(tr, i, 0, i * 0.4);
+    assert.equal(JSON.stringify(tr), frozen);
+    tr = next;
+    assert.ok(tr.length <= T.MAX);
+    assert.ok(tr.every((p) => i * 0.4 - p.t < T.TTL_S));
+  }
+  assert.equal(tr.length, T.MAX);
+  assert.equal(tr[tr.length - 1].x, 999);
+  const gap = Sim.trailPush(tr, 0, 0, 999 * 0.4 + 100);               // 長く間が空けば古い点は全部消える
+  assert.equal(gap.length, 1);
+  assert.equal(Sim.trailPush([{ x: 0, y: 0, t: 50 }], 1, 1, 10).length, 1, '未来の点（時計が戻った）は捨てる');
+});
+test('trailAlpha: 新しいほど濃く、TTL で 0、負の年齢は 0。ALPHA を超えない', () => {
+  const T = CFG.TRAIL;
+  assert.equal(Sim.trailAlpha(0), T.ALPHA);
+  assert.equal(Sim.trailAlpha(T.TTL_S), 0);
+  assert.equal(Sim.trailAlpha(T.TTL_S + 5), 0);
+  assert.equal(Sim.trailAlpha(-1), 0);
+  assert.equal(Sim.trailAlpha(NaN), 0);
+  let prev = Infinity;
+  for (let a = 0; a < T.TTL_S; a += 0.5) { const v = Sim.trailAlpha(a); assert.ok(v <= prev && v <= T.ALPHA); prev = v; }
+});
+test('trailShift: 視差がなければずれず、あれば 生物と粒子のレイヤー差と一致する', () => {
+  const z0 = Sim.trailShift({ x: 0, y: 0 }, 600);
+  assert.ok(z0.x === 0 && z0.y === 0);
+  const par = { x: 1, y: -0.5 }, s = Sim.trailShift(par, 600);
+  const c = Sim.layerOffset(par, 600, 'creatures'), p = Sim.layerOffset(par, 600, 'particles');
+  assert.ok(Math.abs(s.x - (c.x - p.x)) < 1e-9 && Math.abs(s.y - (c.y - p.y)) < 1e-9);
+});
+test('軌跡の基準点: ソリ組の個体を指し、ずれは体の下（画面の下向き）', () => {
+  assert.ok(C.some((c) => c.id === CFG.TRAIL.WHO));
+  assert.ok(CFG.TRAIL.OFFSET.y > 0);
+  assert.ok(CFG.TRAIL.MAX <= 100, '点の上限が大きすぎる');
+});
+test('標本・ノート・スケールバーの要素が HTML にあり、新しい画像ファイルや外部参照を増やしていない', () => {
+  ['specimen', 'notebook', 'noteList', 'noteCount', 'noteStamp', 'scalebar', 'scaleText', 'scaleLine'].forEach((id) => assert.ok(new RegExp('(id|class)="' + id + '"').test(html), id));
+  assert.ok(!('src' in Data.SECRET), '隠し微生物は画像ファイルを使わない（inline SVG）');
+  assert.match(Data.SECRET.svg, /^<svg viewBox=/);
+  assert.ok(!/https?:|xlink:href|<image|<script/i.test(Data.SECRET.svg));
+});

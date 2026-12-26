@@ -95,6 +95,55 @@
   /* 光量: 暗くする時は黒、明るくする時は淡い白を重ねる（不透明度だけ変える） */
   .lamp { position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: 50%; background: #000; opacity: 0; }
 
+  /* 標本ラベル（左上・手書き風）。装飾なので操作は邪魔しない */
+  .specimen {
+    position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); z-index: 5;
+    padding: 7px 12px 8px; transform: rotate(-2.2deg); transform-origin: 0 0;
+    background: linear-gradient(180deg, #f6eed4, #eadfba);
+    border-top: 3px solid #b3392f; border-radius: 2px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, .55);
+    color: #35291a; line-height: 1.5; pointer-events: none;
+    font-family: "Klee One", "Zen Kurenaido", "Yomogi", "Hannotate SC", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+    font-size: 12px; letter-spacing: .04em;
+  }
+  .specimen b { display: block; font-size: 13px; letter-spacing: .08em; color: #8a2a22; }
+  .specimen span { display: block; white-space: nowrap; }
+
+  /* スケールバー（左下）。長さと表記は倍率で変わる */
+  .scalebar {
+    position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+    font-size: 12px; letter-spacing: .06em; color: rgba(255, 255, 255, .85);
+    font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+  .scalebar i { display: block; width: 60px; height: 7px; border: 2px solid rgba(255, 255, 255, .85); border-top: 0; }
+
+  /* 観察ノート（右上） */
+  .notebook {
+    position: fixed; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); z-index: 5;
+    width: 206px; max-width: calc(50vw - 20px); padding: 8px 11px 9px;
+    border-radius: 8px; background: rgba(8, 20, 14, .62); border: 1px solid rgba(255, 233, 168, .28);
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    font-size: 11px; color: rgba(255, 255, 255, .8); pointer-events: none;
+  }
+  .nb-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; color: #ffe9a8; font-size: 12px; letter-spacing: .1em; }
+  .nb-count { font-variant-numeric: tabular-nums; }
+  .nb-list { margin: 0; padding: 0; list-style: none; }
+  .nb-row { display: flex; justify-content: space-between; gap: 6px; line-height: 1.7; color: rgba(255, 255, 255, .38); white-space: nowrap; }
+  .nb-row.got { color: rgba(255, 255, 255, .92); }
+  .nb-row .nb-meta { font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .6); }
+  .nb-row.secret.got .nb-name { color: #ffe9a8; }
+  .nb-stamp {
+    display: none; margin: 6px 0 0 auto; width: fit-content; padding: 1px 9px; transform: rotate(-6deg);
+    border: 2px solid #ff7a6b; border-radius: 4px; color: #ff7a6b; font-weight: 700; letter-spacing: .2em; font-size: 13px;
+  }
+  .nb-stamp.on { display: block; animation: stamp .5s cubic-bezier(.2, 1.4, .4, 1) both; }
+  @keyframes stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } to { transform: rotate(-6deg) scale(1); opacity: 1; } }
+  .bug.secret { pointer-events: none; opacity: 0; }
+  .bug.secret.live { pointer-events: auto; }
+  .bug .sn { display: block; width: 100%; aspect-ratio: 100 / 178; pointer-events: none; }
+  .bug .sn svg { display: block; width: 100%; height: 100%; }
+
   .ripple {
     position: absolute; z-index: 4; pointer-events: none;
     width: 20px; height: 20px; margin: -10px 0 0 -10px;
@@ -161,6 +210,12 @@
 
   @media (max-width: 640px) {
     .card { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 132px); }
+    .specimen { top: 40px; left: 8px; font-size: 11px; padding: 5px 9px 6px; }
+    .specimen b { font-size: 12px; }
+    .notebook { top: 40px; right: 8px; width: 150px; padding: 6px 8px 7px; font-size: 10px; }
+    .nb-head { font-size: 11px; }
+    .nb-row { line-height: 1.55; }
+    .scalebar { left: 10px; bottom: 12px; }
   }
   @media (max-width: 480px) {
     .title { font-size: 12px; }
@@ -170,6 +225,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .card { transition: none; }
+    .nb-stamp.on { animation: none; }
     .ripple { animation: ripple-static .6s linear forwards; }
     @keyframes ripple-static {
       from { transform: scale(4); opacity: .8; }
@@ -181,6 +237,17 @@
 <body>
   <main class="stage">
     <h1 class="title">微生物のクリスマス</h1>
+    <div class="specimen" aria-label="標本ラベル">
+      <b>標本 No.1224</b>
+      <span>採取地：クリスマスの池</span>
+      <span>採取日：12月24日（夜）</span>
+    </div>
+    <aside class="notebook" id="notebook" aria-label="観察ノート">
+      <div class="nb-head"><span>観察ノート</span><span class="nb-count" id="noteCount" aria-live="polite">0/5</span></div>
+      <ol class="nb-list" id="noteList"></ol>
+      <div class="nb-stamp" id="noteStamp" role="status">観察完了</div>
+    </aside>
+    <div class="scalebar" id="scalebar"><span id="scaleText">200 µm</span><i id="scaleLine"></i></div>
     <div class="field" id="field">
       <div class="layer water" id="water"><div class="slide" id="slide"><i class="alg a1"></i><i class="alg a2"></i><i class="alg a3"></i><i class="alg a4"></i><i class="alg a5"></i></div></div>
       <div class="layer" id="particleLayer"><canvas class="particles" id="particles"></canvas></div>
@@ -244,6 +311,30 @@
       motion: { kind: 'rotate', period: 40, phase: 0.0, dir: 1 } }
   ];
 
+  // 隠し微生物（酵母の雪だるま）。ノートの5種には数えない。×40近くでピントが合った時だけ見える
+  // 画像は assets を増やさず inline SVG（innerHTML で挿入。HTML パーサが名前空間を付けるので xmlns は不要）
+  // x,y,w 等は CREATURES と同じ意味
+  var SECRET_SVG =
+    "<svg viewBox='0 0 100 178'>" +
+    "<defs><radialGradient id='g' cx='38%' cy='30%' r='78%'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#b4d3e4'/></radialGradient></defs>" +
+    "<circle cx='50' cy='126' r='40' fill='url(#g)' stroke='#6f9db7' stroke-width='3'/>" +
+    "<circle cx='50' cy='136' r='14' fill='#8fb8cf' opacity='.45'/>" +
+    "<circle cx='50' cy='62' r='28' fill='url(#g)' stroke='#6f9db7' stroke-width='3'/>" +
+    "<path d='M28 90 q22 13 44 0 l-3 11 q-19 10 -38 0z' fill='#c8372d'/>" +
+    "<circle cx='41' cy='60' r='3.2' fill='#24313a'/><circle cx='59' cy='60' r='3.2' fill='#24313a'/>" +
+    "<path d='M50 66 l15 3 -15 3z' fill='#e8892b'/>" +
+    "<path d='M26 46 q24 -40 48 0z' fill='#c8372d'/>" +
+    "<rect x='22' y='42' width='56' height='9' rx='4.5' fill='#fff' stroke='#d6e4ec' stroke-width='1.5'/>" +
+    "<circle cx='50' cy='17' r='6.5' fill='#fff' stroke='#d6e4ec' stroke-width='1.5'/>" +
+    "</svg>";
+  var SECRET = {
+    id: 'yeast', svg: SECRET_SVG, name: '酵母（雪だるま）',
+    text: '芽をふくらませてふえる出芽。くっついた姿が雪だるま',
+    depth: 0.78, w: 0.035, aspect: 1.78, x: -0.20, y: 0.17,
+    ax: 0.006, ay: 0.005, fx: 0.31, fy: 0.27, px: 1.0, py: 2.0, rot: 3, fr: 0.4, pr: 0.0, bob: 0.002, bf: 1.2,
+    motion: { kind: 'sway', amp: 0.002, period: 3.5, phase: 0.4, rot: 3 }
+  };
+
   // 群の動き。同じ group の個体は同じ時刻に同じオフセットを受け取る（ソリ組＝ミジンコ＋カイアシ類）
   // ax,ay: 振幅（視野直径比）  period: 周期(秒)  phase: 位相(rad)
   var MOTION_GROUPS = {
@@ -280,14 +371,20 @@
       DRAG_PX: 6                       // これ以上動いたらクリックではなくドラッグ
     },
     FOCUS: { DEFAULT: 0.5, STEP: 0.04, DOF: 0.12, BLUR_PER_DEPTH: 30, BLUR_MAX: 12, ALGAE_DEPTH: 0.3 },   // DOF: 倍率1での被写界深度。倍率に反比例して浅くなる
-    LIGHT: { MIN: 0.2, MAX: 1.2, DEFAULT: 1, STEP: 0.05 }
+    LIGHT: { MIN: 0.2, MAX: 1.2, DEFAULT: 1, STEP: 0.05 },
+    // スケールバー。FIELD_UM: ×10 で視野の直径が表す実寸(µm)の目安。バーは視野直径の MAX_FRAC 以下で最大の STEPS(µm)
+    SCALE: { FIELD_UM: 2000, MAX_FRAC: 0.2, STEPS: [10, 20, 50, 100, 200, 500, 1000, 2000] },
+    // 隠し微生物の見え方。Z_MIN で見え始め Z_FULL で最大。ピントのぼけが BLUR_FADE(px) に達すると消える。CLICK_MIN 以上で触れる
+    SECRET: { Z_MIN: 3.2, Z_FULL: 3.6, BLUR_FADE: 3, CLICK_MIN: 0.5 },
+    // サンタ（ソリ組）の軌跡。MAX 点を超えず、TTL_S 秒で消える。INTERVAL_MS ごとに1点。OFFSET: 体の中心からソリの滑走部までのずれ（体の下に隠れないように）
+    TRAIL: { WHO: 'daphnia', OFFSET: { x: 0, y: 0.115 }, INTERVAL_MS: 400, TTL_S: 24, MAX: 60, ALPHA: 0.55, DOT: 1.6, COLOR: 'rgb(190,48,40)' }
   };
 
   function freeze(o) {
     Object.keys(o).forEach(function (k) { if (o[k] && typeof o[k] === 'object') freeze(o[k]); });
     return Object.freeze(o);
   }
-  ns.Data = freeze({ CREATURES: CREATURES, MOTION_GROUPS: MOTION_GROUPS, CONFIG: CONFIG });
+  ns.Data = freeze({ CREATURES: CREATURES, SECRET: SECRET, MOTION_GROUPS: MOTION_GROUPS, CONFIG: CONFIG });
 })(typeof globalThis !== 'undefined' ? globalThis : window);
 </script>
 
@@ -516,6 +613,51 @@
     }
   }
 
+  // ---- 観察の工夫 ----
+  // スケールバー: 視野直径の MAX_FRAC 以下で最大の切りのよい長さ。px は画面上の長さ
+  function scaleBar(z, fieldPx) {
+    var S = CFG.SCALE, size = num(fieldPx, 0) > 0 ? fieldPx : 1, umPerPx = S.FIELD_UM / clampZoom(z) / size;
+    var maxPx = size * S.MAX_FRAC, um = S.STEPS[0], i;
+    for (i = 0; i < S.STEPS.length; i++) if (S.STEPS[i] / umPerPx <= maxPx * (1 + 1e-9)) um = S.STEPS[i];   // ちょうど上限の時に浮動小数点の誤差で外れない
+    return { um: um, px: Math.round(um / umPerPx), label: um >= 1000 ? (um / 1000) + ' mm' : um + ' µm' };
+  }
+
+  // 観察ノート: 同じ種は最初の1回だけ記録（既出なら同じ配列をそのまま返す）。entry = {id,name,time,mag}
+  function addNote(notes, entry) {
+    for (var i = 0; i < notes.length; i++) if (notes[i].id === entry.id) return notes;
+    return notes.concat([entry]);
+  }
+  function clockLabel(h, m) { return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; }
+  // 5種のうち何種見つけたか。隠し微生物は数に入れず secret で別に返す
+  function noteProgress(notes) {
+    var ids = ns.Data.CREATURES.map(function (c) { return c.id; }), found = 0, secret = false;
+    notes.forEach(function (n) { if (ids.indexOf(n.id) >= 0) found++; else if (n.id === ns.Data.SECRET.id) secret = true; });
+    return { found: found, total: ids.length, complete: found >= ids.length, secret: secret };
+  }
+
+  // 隠し微生物: 倍率が高く、ピントが奥行きに合った時だけ opacity が上がる。blur は描画用（px）
+  function secretState(z, focus) {
+    var S = CFG.SECRET, zf = clamp((clampZoom(z) - S.Z_MIN) / (S.Z_FULL - S.Z_MIN), 0, 1);
+    var blur = blurAmount(focus, ns.Data.SECRET.depth, z), o = zf * clamp(1 - blur / S.BLUR_FADE, 0, 1);
+    return { opacity: Math.round(o * 1000) / 1000, blur: blur, clickable: o >= S.CLICK_MIN };
+  }
+
+  // サンタの軌跡: 古い点（TTL超え・未来）を捨て、新しい点を足し、MAX を超えたら古い方から切る
+  function trailPush(trail, x, y, t) {
+    var T = CFG.TRAIL, out = trail.filter(function (p) { return p.t <= t && t - p.t < T.TTL_S; });
+    out.push({ x: x, y: y, t: t });
+    return out.length > T.MAX ? out.slice(out.length - T.MAX) : out;
+  }
+  function trailAlpha(age) {
+    var T = CFG.TRAIL;
+    return age >= 0 && age < T.TTL_S ? T.ALPHA * (1 - age / T.TTL_S) : 0;
+  }
+  // 粒子レイヤーに描く軌跡を、生物レイヤーの位置に合わせるためのずれ(画面 px)。パララックス量の差だけ
+  function trailShift(par, size) {
+    var L = CFG.PARALLAX_LAYERS, k = L.creatures - L.particles;
+    return { x: -par.x * size * k, y: -par.y * size * k };
+  }
+
   // ---- 配置の検証用（描画には使わない） ----
   // 体を円で近似した半径（視野直径比）。幅と高さの平均の半分
   function bodyRadius(c) { return c.w * (1 + c.aspect) / 4; }
@@ -541,7 +683,9 @@
     clampZoom: clampZoom, panLimit: panLimit, clampView: clampView, initialView: initialView, panView: panView, zoomAt: zoomAt,
     magOf: magOf, zOfMag: zOfMag, magLabel: magLabel, viewSettled: viewSettled, viewStep: viewStep, toScreen: toScreen, inView: inView,
     isDrag: isDrag, wheelFactor: wheelFactor, pinchFactor: pinchFactor,
-    clampFocus: clampFocus, clampLight: clampLight, blurAmount: blurAmount, particleDepth: particleDepth, lightOverlay: lightOverlay, keyAction: keyAction
+    clampFocus: clampFocus, clampLight: clampLight, blurAmount: blurAmount, particleDepth: particleDepth, lightOverlay: lightOverlay, keyAction: keyAction,
+    scaleBar: scaleBar, addNote: addNote, clockLabel: clockLabel, noteProgress: noteProgress, secretState: secretState,
+    trailPush: trailPush, trailAlpha: trailAlpha, trailShift: trailShift
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
 </script>
@@ -615,6 +759,23 @@
     return { add: add, remove: remove, count: function () { return live.length; } };
   }
 
+  // --- 観察ノートの行（種ごとに1行。未観察は「？？？」） ---
+  var NOTE_HINT = '×40・ピントを探る';
+  function buildNoteRows(doc, list, defs) {
+    var rows = {};
+    defs.forEach(function (c) {
+      var li = doc.createElement('li'), name = doc.createElement('span'), meta = doc.createElement('span');
+      li.className = 'nb-row' + (c.id === ns.Data.SECRET.id ? ' secret' : '');
+      name.className = 'nb-name'; meta.className = 'nb-meta';
+      name.textContent = '？？？';
+      meta.textContent = c.id === ns.Data.SECRET.id ? NOTE_HINT : '';
+      li.appendChild(name); li.appendChild(meta);
+      list.appendChild(li);
+      rows[c.id] = { li: li, name: name, meta: meta };
+    });
+    return rows;
+  }
+
   function createRenderer(doc, els, creatures) {
     var ctx = els.canvas.getContext('2d');
     var size = 600, dpr = 1;
@@ -623,6 +784,8 @@
     var ripples = createRipples(doc, els.field);
     var cache = {};              // 前回書いた transform 文字列
     var styles = null, styled = null;
+    var secretEl = null, secretImg = null;     // 隠し微生物。見える条件になった時に1回だけ作る
+    var noteRows = buildNoteRows(doc, els.noteList, creatures.concat([ns.Data.SECRET]));   // ノートの行は起動時に最大6本だけ作る
 
     function resize(fieldPx, devicePixelRatio) {
       size = fieldPx;
@@ -636,6 +799,7 @@
     // 生物は倍率ぶん実寸を大きくする（transform で拡大するとラスタが荒れるため）。倍率が変わった時だけ書く
     function setWidths() {
       creatures.forEach(function (c) { bugEls[c.id].style.width = Math.round(size * c.w * zoom) + 'px'; });
+      if (secretEl) secretEl.style.width = Math.round(size * ns.Data.SECRET.w * zoom) + 'px';
     }
 
     // 水面だけは view も合成する（粒子は canvas 内、生物は個別 transform で view を反映する）
@@ -688,6 +852,10 @@
         b.className = 'obj' + (on ? ' on' : '');
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+      var sb = Sim.scaleBar(view.z, size);
+      setText('scaleT', els.scaleText, sb.label);
+      var w = sb.px + 'px';
+      if (cache.scaleW !== w) { cache.scaleW = w; els.scaleLine.style.width = w; }
       var o = Sim.lightOverlay(light), key = o.rgb + '|' + o.alpha.toFixed(3);
       if (cache.lamp !== key) {
         cache.lamp = key;
@@ -711,7 +879,7 @@
     }
 
     // 粒子は世界座標（視野直径=1）に1周期ぶんを敷き詰め、view に入るものだけ描く
-    function drawParticles(particles, t, view, focus) {
+    function drawParticles(particles, t, view, focus, trail, par) {
       if (styled !== particles) { styled = particles; styles = particles.map(prepareStyle); }   // 粒子配列が変わった時だけ作り直す
       var k = dpr * view.z;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -729,18 +897,71 @@
           }
         }
       }
+      drawTrail(trail, t, view, par);
       ctx.globalAlpha = 1;
     }
 
-    function showCard(c) {
+    // サンタの軌跡: 古い点ほど薄い小さな点。視野に入る点だけ描く（最大 TRAIL.MAX 点）
+    function drawTrail(trail, t, view, par) {
+      if (!trail || !trail.length) return;
+      var sh = Sim.trailShift(par, size), dx = sh.x / view.z / size, dy = sh.y / view.z / size;
+      ctx.fillStyle = CFG.TRAIL.COLOR;
+      for (var i = 0; i < trail.length; i++) {
+        var p = trail[i], a = Sim.trailAlpha(t - p.t), x = p.x + dx, y = p.y + dy;
+        if (a <= 0 || !Sim.inView(view, x, y, 0.02)) continue;
+        ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.arc(x * size, y * size, CFG.TRAIL.DOT, 0, TAU); ctx.fill();
+      }
+    }
+
+    // --- 隠し微生物（酵母の雪だるま） ---
+    function makeSecret() {
+      var def = ns.Data.SECRET, b = doc.createElement('button'), img = doc.createElement('span');
+      b.type = 'button'; b.className = 'bug secret'; b.dataset.id = def.id; b.tabIndex = -1;
+      b.setAttribute('aria-label', def.name);
+      img.className = 'sn'; img.innerHTML = def.svg;
+      b.appendChild(img);
+      els.creatures.appendChild(b);
+      secretEl = b; secretImg = img;
+      secretEl.style.width = Math.round(size * def.w * zoom) + 'px';
+    }
+    // st: Sim.secretState。見えない間は何も書かない（最初に見える条件になるまで要素も作らない）
+    function drawSecret(pose, st, view) {
+      var def = ns.Data.SECRET, shown = st.opacity > 0 && Sim.inView(view, pose.x, pose.y, def.w);
+      if (!secretEl) { if (!shown) return; makeSecret(); }
+      var live = shown && st.clickable, key = shown ? st.opacity.toFixed(3) : '0';
+      if (cache.secretO !== key) { cache.secretO = key; secretEl.style.opacity = key; }
+      if (cache.secretLive !== live) { cache.secretLive = live; secretEl.className = 'bug secret' + (live ? ' live' : ''); secretEl.tabIndex = live ? 0 : -1; }
+      if (!shown) return;
+      var s = Sim.toScreen(view, pose.x, pose.y, size);
+      setTransform(cache, 'secret', secretEl,
+        'translate(' + s.x.toFixed(2) + 'px,' + s.y.toFixed(2) + 'px) translate(-50%,-50%) rotate(' + pose.rot.toFixed(2) + 'deg) scale(' + pose.scale.toFixed(3) + ')');
+      setFilter('f:secret', secretImg, st.blur, SHADOW);
+    }
+
+    // --- 観察ノート（記録が増えた時だけ呼ぶ） ---
+    function drawNotes(notes, prog) {
+      notes.forEach(function (n) {
+        var r = noteRows[n.id];
+        if (!r || r.li.className.indexOf(' got') >= 0) return;
+        r.li.className += ' got';
+        r.name.textContent = (n.id === ns.Data.SECRET.id ? '★ ' : '') + n.name;
+        r.meta.textContent = n.mag + ' ' + n.time;
+      });
+      els.noteCount.textContent = prog.found + '/' + prog.total;
+      els.noteStamp.className = 'nb-stamp' + (prog.complete ? ' on' : '');
+      els.noteStamp.textContent = prog.complete && prog.secret ? '観察完了★' : '観察完了';
+    }
+
+    function showCard(c, extra) {
       els.cardName.textContent = c.name;
-      els.cardText.textContent = c.text;
+      els.cardText.textContent = c.text + (extra || '');
       els.card.classList.add('show');
     }
 
     return {
       resize: resize, drawLayers: drawLayers, drawCreatures: drawCreatures, drawParticles: drawParticles,
-      drawFocus: drawFocus, drawHud: drawHud,
+      drawFocus: drawFocus, drawHud: drawHud, drawSecret: drawSecret, drawNotes: drawNotes,
       showCard: showCard, addRipple: ripples.add, removeRipple: ripples.remove, rippleCount: ripples.count
     };
   }
@@ -894,7 +1115,7 @@
 /* ===== 5. 起動（部品の組み立てと、1フレームを小さな手順に分けて順に呼ぶだけ） ===== */
 (function (root) {
   'use strict';
-  var M = root.Microbe, Sim = M.Sim, CREATURES = M.Data.CREATURES, CFG = M.Data.CONFIG;
+  var M = root.Microbe, Sim = M.Sim, CREATURES = M.Data.CREATURES, SECRET = M.Data.SECRET, CFG = M.Data.CONFIG;
   var doc = root.document;
   var PARTICLE_INTERVAL = 1000 / CFG.PARTICLE_FPS;
 
@@ -913,6 +1134,11 @@
     magText: doc.getElementById('magText'),
     focusInput: doc.getElementById('focus'),
     lightInput: doc.getElementById('light'),
+    scaleText: doc.getElementById('scaleText'),
+    scaleLine: doc.getElementById('scaleLine'),
+    noteList: doc.getElementById('noteList'),
+    noteCount: doc.getElementById('noteCount'),
+    noteStamp: doc.getElementById('noteStamp'),
     objs: CFG.VIEW.OBJECTIVES.map(function (m) { return doc.getElementById('obj' + m); })
   };
   var renderer = M.Render.createRenderer(doc, els, CREATURES);
@@ -930,6 +1156,10 @@
     hopAt: {},                         // id -> 跳ね開始時刻(ms)
     particles: Sim.makeParticles(Math.random, CFG.PARTICLE_COUNTS),
     lastParticleMs: NaN,               // NaN = 次のフレームで必ず粒子を描く
+    notes: [],                         // 観察ノート（種ごとに最初の1回だけ。最大 5種+隠し1）
+    trail: [],                         // サンタの軌跡（TRAIL.MAX 点まで）
+    lastTrailMs: NaN,
+    secretMade: false,                 // 隠し微生物の要素を作った（見える条件になった）
     layoutDirty: true,
     rafId: 0
   };
@@ -974,11 +1204,27 @@
     });
     renderer.drawCreatures(poses, state.view);
   }
+  // 5b) 隠し微生物: 見える条件（高倍率＋ピント）の外では状態を1回計算するだけで何も書かない
+  function stepSecret(now, t) {
+    var st = Sim.secretState(state.view.z, state.focus), hopAt = state.hopAt[SECRET.id];
+    if (st.opacity <= 0 && !state.secretMade) return;          // 一度も見える条件になっていない間は姿勢の計算もしない
+    state.secretMade = true;
+    var pose = Sim.livePose(SECRET, t, state.reduce || hopAt === undefined ? NaN : now - hopAt);
+    renderer.drawSecret(pose, st, state.view);
+  }
+  // 5c) サンタの軌跡: TRAIL.INTERVAL_MS ごとに1点。reduce-motion では動かないので記録しない
+  var sledder = CREATURES.filter(function (c) { return c.id === CFG.TRAIL.WHO; })[0];
+  function stepTrail(now, t) {
+    if (state.reduce || !Sim.dueForStep(state.lastTrailMs, now, CFG.TRAIL.INTERVAL_MS)) return;
+    state.lastTrailMs = now;
+    var p = Sim.livePose(sledder, t, NaN);
+    state.trail = Sim.trailPush(state.trail, p.x + CFG.TRAIL.OFFSET.x, p.y + CFG.TRAIL.OFFSET.y, t);
+  }
   // 6) 粒子（PARTICLE_FPS に間引き。視野やピントが動いた時は追従のため即描く）
   function stepParticles(now, t, force) {
     if (!force && !Sim.dueForStep(state.lastParticleMs, now, PARTICLE_INTERVAL)) return;
     state.lastParticleMs = now;
-    renderer.drawParticles(state.particles, t, state.view, state.focus);
+    renderer.drawParticles(state.particles, t, state.view, state.focus, state.trail, state.par);
   }
 
   function frame(now) {
@@ -988,6 +1234,8 @@
     stepParallax(relaid, moved);
     var looked = stepLook(moved || relaid);
     stepCreatures(now, t);
+    stepSecret(now, t);
+    stepTrail(now, t);
     stepParticles(now, t, moved || looked);
   }
 
@@ -1006,10 +1254,21 @@
   function poke() { if (state.reduce) schedule(); }          // reduce 時は操作のたびに1フレームだけ描く
 
   // ---- 入力 → 状態 ----
+  // クリックした微生物をノートに記録する（種名・時刻・倍率）。既出の種は記録を増やさない
+  function recordNote(c) {
+    var d = new Date(), next = Sim.addNote(state.notes, { id: c.id, name: c.name, time: Sim.clockLabel(d.getHours(), d.getMinutes()), mag: Sim.magLabel(state.view.z) });
+    if (next === state.notes) return '';
+    var was = Sim.noteProgress(state.notes).complete;
+    state.notes = next;
+    var prog = Sim.noteProgress(next);
+    renderer.drawNotes(next, prog);
+    return prog.complete && !was ? '（観察完了！）' : '';
+  }
   function selectCreature(id) {
-    var c = CREATURES.filter(function (x) { return x.id === id; })[0];
+    var c = CREATURES.concat([SECRET]).filter(function (x) { return x.id === id; })[0];
     if (!c) return;
-    renderer.showCard(c);
+    if (c === SECRET && !Sim.secretState(state.view.z, state.focus).clickable) return;   // 見えていない間は触れない
+    renderer.showCard(c, recordNote(c));
     if (!state.reduce) state.hopAt[id] = root.performance.now();
   }
   function setParallaxTarget(tg) {
