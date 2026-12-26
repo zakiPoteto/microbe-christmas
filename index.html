@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>微生物のクリスマス</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body {
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif;
+    color: #fff;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+  }
+
+  .stage {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 28px 0 0;
+    background: #000;
+  }
+
+  .title {
+    position: fixed; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0;
+    margin: 0; text-align: center;
+    font-size: 13px; font-weight: 400; letter-spacing: .3em;
+    color: rgba(255, 255, 255, .5);
+    pointer-events: none; z-index: 5;
+  }
+
+  /* 円形の視野 */
+  .field {
+    position: relative;
+    width: min(96vw, calc(100vh - 56px));
+    width: min(96vw, calc(100dvh - 56px));
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    overflow: hidden;
+    isolation: isolate;
+    background: #1a2a0c;
+    cursor: crosshair;
+    touch-action: manipulation;
+  }
+  .layer { position: absolute; inset: 0; will-change: transform; }
+  /* 顕微鏡風の水中: 淡い黄緑のグラデーション + ぼけた藻の糸（周囲の暗さはビネットが担当） */
+  .water {
+    inset: -4%;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 44% 40%, rgba(247, 252, 205, .95) 0%, rgba(228, 243, 170, .7) 26%, rgba(200, 228, 140, .35) 52%, rgba(0, 0, 0, 0) 74%),
+      radial-gradient(circle at 50% 50%, #dcec9c 0%, #c3de88 40%, #a2c570 70%, #7fa755 100%);
+  }
+  .alg {
+    position: absolute; display: block; pointer-events: none;
+    border: 0 solid transparent; border-top-width: 3px; border-top-color: rgba(70, 140, 55, .5);
+    border-radius: 50%;
+    filter: blur(2px);
+  }
+  .alg.a1 { left: -8%;  top: 18%; width: 78%; height: 30%; transform: rotate(-12deg); }
+  .alg.a2 { left: 28%;  top: 52%; width: 84%; height: 36%; transform: rotate(8deg);   border-top-width: 4px; border-top-color: rgba(88, 150, 50, .42); filter: blur(3px); }
+  .alg.a3 { left: 6%;   top: 70%; width: 60%; height: 22%; transform: rotate(-4deg);  border-top-width: 2px; border-top-color: rgba(50, 120, 70, .5); filter: blur(1.5px); }
+  .alg.a4 { left: 40%;  top: 6%;  width: 56%; height: 26%; transform: rotate(18deg);  border-top-width: 2px; border-top-color: rgba(100, 160, 55, .45); filter: blur(2.5px); }
+  .alg.a5 { left: -14%; top: 44%; width: 66%; height: 20%; transform: rotate(-24deg); border-top-width: 5px; border-top-color: rgba(60, 130, 60, .28); filter: blur(4px); }
+  .particles { width: 100%; height: 100%; display: block; }
+  .creatures { z-index: 2; }
+
+  .bug {
+    position: absolute; left: 50%; top: 50%;
+    margin: 0; padding: 0; border: 0; background: none;
+    cursor: pointer; will-change: transform;
+    touch-action: manipulation;
+    border-radius: 12%;
+  }
+  .bug img {
+    display: block; width: 100%; height: auto;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(0 6px 10px rgba(0, 20, 10, .4));
+  }
+  .bug:focus-visible { outline: 2px solid rgba(255, 255, 255, .8); outline-offset: 2px; }
+
+  /* ビネットとレンズ縁 */
+  .vignette {
+    position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 46%, rgba(8, 18, 4, .5) 72%, rgba(0, 0, 0, .96) 100%);
+    box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .9), inset 0 0 40px rgba(0, 0, 0, .5);
+  }
+
+  .ripple {
+    position: absolute; z-index: 4; pointer-events: none;
+    width: 20px; height: 20px; margin: -10px 0 0 -10px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, .75);
+    box-shadow: 0 0 10px rgba(255, 255, 255, .35);
+    animation: ripple 1.1s ease-out forwards;
+  }
+  @keyframes ripple {
+    from { transform: scale(.4); opacity: .9; }
+    to   { transform: scale(9);  opacity: 0; }
+  }
+
+  /* 名前と一言のカード */
+  .card {
+    position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
+    width: min(420px, calc(100% - 28px));
+    transform: translate(-50%, 12px);
+    padding: 12px 18px 14px;
+    border-radius: 14px;
+    background: rgba(8, 20, 14, .8);
+    border: 1px solid rgba(255, 255, 255, .18);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    text-align: center;
+    opacity: 0; pointer-events: none; z-index: 6;
+    transition: opacity .3s ease, transform .3s ease;
+  }
+  .card.show { opacity: 1; transform: translate(-50%, 0); }
+  .card h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; letter-spacing: .12em; color: #ffe9a8; }
+  .card p  { margin: 0; font-size: 14px; line-height: 1.6; color: rgba(255, 255, 255, .92); }
+
+  @media (max-width: 480px) {
+    .title { font-size: 12px; }
+    .card h2 { font-size: 16px; }
+    .card p { font-size: 13px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: none; }
+    .ripple { animation: ripple-static .6s linear forwards; }
+    @keyframes ripple-static {
+      from { transform: scale(4); opacity: .8; }
+      to   { transform: scale(4); opacity: 0; }
+    }
+  }
+</style>
+</head>
+<body>
+  <main class="stage">
+    <h1 class="title">微生物のクリスマス</h1>
+    <div class="field" id="field">
+      <div class="layer water" id="water"><i class="alg a1"></i><i class="alg a2"></i><i class="alg a3"></i><i class="alg a4"></i><i class="alg a5"></i></div>
+      <div class="layer" id="particleLayer"><canvas class="particles" id="particles"></canvas></div>
+      <div class="layer creatures" id="creatures"></div>
+      <div class="vignette"></div>
+    </div>
+    <div class="card" id="card" role="status" aria-live="polite">
+      <h2 id="cardName"></h2>
+      <p id="cardText"></p>
+    </div>
+  </main>
+
+<script data-module="data">
+/* ===== 1. データ定義（副作用なし。Nodeからも読み込める） ===== */
+(function (root) {
+  'use strict';
+  var ns = root.Microbe = root.Microbe || {};
+
+  // x,y: 視野の中心を原点とした基準位置（視野直径に対する比）。w: 体の幅（同比）
+  // aspect: 画像の 高さ/幅（assets-v3/*.png の実寸より）。当たり半径の計算にだけ使う
+  // ax,ay,fx,fy,px,py: 漂い（振幅・周波数・位相）  rot,fr,pr: 回転(度)・周波数・位相
+  // bob,bf: 上下の揺れ（振幅・周波数）
+  // motion: 「生きている動き」。数値だけで調整できる（上の漂いとは別に加算される）
+  //   kind   : 'swim'(上下動＋前進の揺れ) / 'pull'(引く動き。group があれば群の動きに連動) / 'rotate'(ゆっくり回転) / 'sway'(揺れ)
+  //   amp    : 位置の振幅（視野直径比）   period: 周期(秒)   phase: 位相(rad)   rot: 傾きの振幅(度)
+  //   surge  : swim の前進の揺れの振幅（視野直径比）   dir: rotate の向き(+1=時計回り, -1=反時計)
+  //   group  : MOTION_GROUPS のキー。同じ group の個体は同じ群オフセットを共有し、個体差は amp/period/phase で付ける
+  var CREATURES = [
+    { id: 'daphnia',    src: 'assets-v3/daphnia.png',  name: 'ミジンコ',   text: '心臓が透けて見えるサンタ',
+      w: 0.27, aspect: 1.045, x:  0.01, y:  0.02, ax: 0.040, ay: 0.030, fx: 0.23, fy: 0.31, px: 0.0, py: 1.0, rot: 4,  fr: 0.40, pr: 0.5, bob: 0.010, bf: 1.6,
+      motion: { kind: 'pull',   group: 'sled', amp: 0.006, period: 2.6, phase: 0.0, rot: 2 } },
+    { id: 'copepod',    src: 'assets-v3/copepod.png',  name: 'カイアシ類', text: 'トナカイ役。逃げる速さは体長の数百倍/秒',
+      w: 0.17, aspect: 1.326, x: -0.25, y: -0.18, ax: 0.045, ay: 0.040, fx: 0.52, fy: 0.41, px: 2.0, py: 0.3, rot: 6,  fr: 0.70, pr: 1.2, bob: 0.008, bf: 2.4,
+      motion: { kind: 'pull',   group: 'sled', amp: 0.009, period: 2.2, phase: 0.9, rot: 3 } },
+    { id: 'volvox',     src: 'assets-v3/volvox.png',   name: 'ボルボックス', text: '緑の球状群体。玉自体がオーナメント',
+      w: 0.17, aspect: 1.033, x:  0.17, y: -0.27, ax: 0.040, ay: 0.035, fx: 0.43, fy: 0.29, px: 4.0, py: 2.2, rot: 8,  fr: 0.55, pr: 2.1, bob: 0.007, bf: 2.0,
+      motion: { kind: 'rotate', period: 60, phase: 0.6, dir: -1 } },
+    { id: 'euglena',    src: 'assets-v3/euglena.png',  name: 'ユーグレナ', text: '光合成するツリー。鞭毛で泳ぐ',
+      w: 0.10, aspect: 2.813, x:  0.32, y:  0.10, ax: 0.030, ay: 0.040, fx: 0.33, fy: 0.37, px: 1.1, py: 3.3, rot: 5,  fr: 0.35, pr: 4.0, bob: 0.009, bf: 1.4,
+      motion: { kind: 'sway',   amp: 0.006, period: 4.5, phase: 1.3, rot: 4 } },
+    { id: 'diatom',     src: 'assets-v3/diatom.png',   name: '珪藻',       text: 'ガラスの殻のオーナメント',
+      w: 0.14, aspect: 1.157, x: -0.12, y:  0.31, ax: 0.030, ay: 0.030, fx: 0.17, fy: 0.21, px: 3.0, py: 5.0, rot: 14, fr: 0.22, pr: 0.0, bob: 0.006, bf: 1.1,
+      motion: { kind: 'rotate', period: 40, phase: 0.0, dir: 1 } }
+  ];
+
+  // 群の動き。同じ group の個体は同じ時刻に同じオフセットを受け取る（ソリ組＝ミジンコ＋カイアシ類）
+  // ax,ay: 振幅（視野直径比）  period: 周期(秒)  phase: 位相(rad)
+  var MOTION_GROUPS = {
+    sled: { ax: 0.012, ay: 0.008, period: 5.0, phase: 0.0 }
+  };
+
+  var CONFIG = {
+    HOP_MS: 520,                       // クリック時の跳ねの長さ
+    HOP: { rise: 0.04, grow: 0.1, spin: 6 },
+    PARALLAX_EASE: 0.06,               // 1フレームあたりの追従率
+    // レイヤごとのパララックス量（視野直径に対する比）
+    PARALLAX_LAYERS: { water: 0.012, particles: 0.022, creatures: 0.036 },
+    // 微細粒(mote: 直径1〜3px級)を主役に。上限160は据え置きで、配分だけ変える（旧: dust70/bubble18/snow60=148）
+    PARTICLE_COUNTS: { mote: 104, dust: 26, bubble: 8, snow: 22 },
+    // 藻の糸の近くに寄せる微細粒の割合と、糸の目安位置（視野比）。.alg.a1〜a5 の上辺に対応
+    MOTE_NEAR_ALGAE: 0.4,
+    ALGAE_ANCHORS: [{ x: 0.31, y: 0.2 }, { x: 0.7, y: 0.53 }, { x: 0.36, y: 0.71 }, { x: 0.68, y: 0.07 }, { x: 0.19, y: 0.45 }],
+    PARTICLE_MAX: 160,                 // 粒子総数の上限（超える指定は比例縮小）
+    PARTICLE_FPS: 30,                  // 粒子canvasの更新頻度（間引き）。生物・パララックスは毎フレーム
+    PARALLAX_EPS: 0.0005,              // これ未満の差は静止とみなし、レイヤーへ書き込まない
+    RIPPLE_MAX: 6,                     // 同時に存在できる波紋の上限（古いものから消す）
+    FIELD_RADIUS: 0.5                  // 円形視野の半径（直径=1）
+  };
+
+  function freeze(o) {
+    Object.keys(o).forEach(function (k) { if (o[k] && typeof o[k] === 'object') freeze(o[k]); });
+    return Object.freeze(o);
+  }
+  ns.Data = freeze({ CREATURES: CREATURES, MOTION_GROUPS: MOTION_GROUPS, CONFIG: CONFIG });
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+</script>
+
+<script data-module="sim">
+/* ===== 2. シミュレーション（純粋関数のみ。DOM・時計・乱数に直接触れない） ===== */
+(function (root) {
+  'use strict';
+  var ns = root.Microbe = root.Microbe || {};
+  var CFG = ns.Data.CONFIG;
+  var TAU = Math.PI * 2;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function wrap01(v) { var m = v % 1; return m < 0 ? m + 1 : m; }
+
+  // クリックで跳ねている間の補正。elapsedMs が NaN/範囲外なら補正なし
+  function hopPose(elapsedMs) {
+    var h = elapsedMs / CFG.HOP_MS;
+    if (!(h >= 0 && h < 1)) return { dy: 0, scale: 1, rot: 0 };
+    var s = Math.sin(h * Math.PI);
+    return { dy: -s * CFG.HOP.rise, scale: 1 + s * CFG.HOP.grow, rot: Math.sin(h * TAU) * CFG.HOP.spin };
+  }
+
+  // 時刻 t(秒) の微生物の姿勢。x,y は視野直径比（中心原点）、rot は度
+  function creaturePose(c, t, hopElapsedMs) {
+    var hop = hopPose(hopElapsedMs);
+    return {
+      x: c.x + c.ax * Math.sin(t * c.fx + c.px) + c.ax * 0.4 * Math.sin(t * c.fx * 2.3 + c.py),
+      y: c.y + c.ay * Math.sin(t * c.fy + c.py) + c.bob * Math.sin(t * c.bf * 2 + c.px) + hop.dy,
+      rot: c.rot * Math.sin(t * c.fr + c.pr) + hop.rot,
+      scale: hop.scale
+    };
+  }
+
+  // ---- 生きている動き（motion）----
+  // 群オフセット: 同じ group なら誰が呼んでも同じ値（ソリ組の連動）。未知/未指定の group は動かない
+  function groupOffset(groupId, t) {
+    var g = ns.Data.MOTION_GROUPS[groupId];
+    if (!g) return { dx: 0, dy: 0 };
+    var a = TAU * t / g.period + g.phase;
+    return { dx: g.ax * Math.sin(a), dy: g.ay * Math.cos(a) };
+  }
+
+  // motion プロファイル → 時刻 t(秒) のずれ。dx,dy は視野直径比、rot は度。period(秒)で厳密に巡回する
+  //  swim  : dy=上下動, dx=前進の揺れ(2倍周波数), rot=ピッチ
+  //  pull  : dx=引いて戻る動き(群オフセットに加算), dy=わずかな上下, rot=傾き
+  //  sway  : dx=横揺れ, rot=傾き（位相を90°ずらして振り子らしく）
+  //  rotate: rot=一定速度で一周 [0,360)。位置は動かない
+  function motionPose(m, t) {
+    var none = { dx: 0, dy: 0, rot: 0 };
+    if (!m || !(m.period > 0)) return none;
+    var a = TAU * t / m.period + (m.phase || 0), g = m.group ? groupOffset(m.group, t) : none;
+    switch (m.kind) {
+      case 'swim':
+        return { dx: m.surge * Math.sin(2 * a), dy: m.amp * Math.sin(a), rot: m.rot * Math.cos(a) };
+      case 'pull':
+        return { dx: g.dx + m.amp * Math.sin(a), dy: g.dy + m.amp * 0.3 * Math.cos(a), rot: m.rot * Math.sin(a) };
+      case 'sway':
+        return { dx: m.amp * Math.sin(a), dy: 0, rot: m.rot * Math.sin(a + Math.PI / 2) };
+      case 'rotate':
+        return { dx: 0, dy: 0, rot: wrap01((m.dir < 0 ? -1 : 1) * a / TAU) * 360 };
+      default:
+        return none;
+    }
+  }
+
+  // 描画に使う姿勢 = 漂い(creaturePose) + motion。位置の合計はこの関数で決まる
+  function livePose(c, t, hopElapsedMs) {
+    var p = creaturePose(c, t, hopElapsedMs), m = motionPose(c.motion, t);
+    return { x: p.x + m.dx, y: p.y + m.dy, rot: p.rot + m.rot, scale: p.scale };
+  }
+
+  // ---- 粒子 ----
+  // rng: () => [0,1)。テストでは固定列を渡せる
+  // 合計が max を超える場合は種別ごとに比例縮小（切り捨て）。超えなければそのまま
+  function capCounts(counts, max) {
+    var kinds = ['mote', 'dust', 'bubble', 'snow'], total = 0, out = {};
+    kinds.forEach(function (k) { total += counts[k] || 0; });
+    var f = total <= max ? 1 : max / total;
+    kinds.forEach(function (k) { out[k] = Math.floor((counts[k] || 0) * f); });
+    return out;
+  }
+
+  // 前回の更新から十分経ったか（間引き用）。last が NaN なら必ず true。
+  // 60Hz の 1フレーム(16.7ms)刻みでも 30fps を保てるよう interval の 90% で判定する
+  function dueForStep(lastMs, nowMs, intervalMs) {
+    if (!(lastMs === lastMs)) return true;
+    return nowMs - lastMs >= intervalMs * 0.9;
+  }
+
+  function makeParticles(rng, counts) {
+    var r = rng || Math.random;
+    counts = capCounts(counts, CFG.PARTICLE_MAX);
+    function rnd(a, b) { return a + r() * (b - a); }
+    var out = [], i;
+    // 微細な有機物の粒。z: 奥行き(0=背景,1=前景)。奥ほど小さく薄く、手前ほど少し大きく濃い。
+    // blur: ぼけ量(0..1)。0.5超は描画側でにじみ(ハロ)を足す。一部は藻の糸の近くに寄せる
+    for (i = 0; i < counts.mote; i++) {
+      var z = r(), anc = r() < CFG.MOTE_NEAR_ALGAE ? CFG.ALGAE_ANCHORS[Math.floor(r() * CFG.ALGAE_ANCHORS.length) % CFG.ALGAE_ANCHORS.length] : null;
+      out.push({ k: 'mote', z: z, blur: r() < 0.3 ? rnd(0.55, 1) : rnd(0, 0.45),
+        x: anc ? wrap01(anc.x + rnd(-0.1, 0.1)) : r(), y: anc ? wrap01(anc.y + rnd(-0.07, 0.07)) : r(),
+        r: 0.5 + z, vx: rnd(-0.003, 0.003), vy: rnd(-0.002, 0.002), a: 0.14 + z * 0.4 * (0.6 + r() * 0.4), ph: rnd(0, 6.28) });
+    }
+    for (i = 0; i < counts.dust; i++)   out.push({ k: 'dust',   x: r(), y: r(), r: rnd(0.8, 1.8), vx: rnd(-0.004, 0.004), vy: rnd(-0.003, 0.003), a: rnd(0.15, 0.4), ph: rnd(0, 6.28) });
+    for (i = 0; i < counts.bubble; i++) out.push({ k: 'bubble', x: r(), y: r(), r: rnd(2.5, 7),   vx: 0, vy: -rnd(0.012, 0.03), a: rnd(0.3, 0.6), ph: rnd(0, 6.28) });
+    for (i = 0; i < counts.snow; i++)   out.push({ k: 'snow',   x: r(), y: r(), r: rnd(1.2, 3.2), vx: 0, vy: rnd(0.012, 0.035), a: rnd(0.45, 0.9), ph: rnd(0, 6.28) });
+    return out;
+  }
+
+  // 粒子の位置（視野直径比 0..1 付近）。半径 r は px 指定なので呼び出し側で扱う
+  function particlePose(p, t) {
+    var x = wrap01(p.x + p.vx * t), y = wrap01(p.y + p.vy * t);
+    if (p.k === 'snow') x += Math.sin(t * 0.6 + p.ph) * 0.008;
+    else if (p.k === 'mote') { x += Math.sin(t * 0.35 + p.ph) * 0.004; y += Math.cos(t * 0.28 + p.ph) * 0.004; }
+    else if (p.k === 'dust') { x += Math.sin(t * 0.3 + p.ph) * 0.006; y += Math.cos(t * 0.25 + p.ph) * 0.006; }
+    else if (p.k === 'bubble') x += Math.sin(t * 0.9 + p.ph) * 0.006;
+    return { x: x, y: y };
+  }
+
+  // ---- パララックス ----
+  // ポインタ位置 → 目標値 [-1,1]
+  function parallaxTarget(clientX, clientY, rect) {
+    return {
+      tx: clamp(((clientX - rect.left) / rect.width - 0.5) * 2, -1, 1),
+      ty: clamp(((clientY - rect.top) / rect.height - 0.5) * 2, -1, 1)
+    };
+  }
+  // 1フレーム進める（新しい状態を返す）。reduce 時は常に原点
+  function parallaxStep(par, reduce) {
+    if (reduce) return { tx: par.tx, ty: par.ty, x: 0, y: 0 };
+    return { tx: par.tx, ty: par.ty,
+      x: par.x + (par.tx - par.x) * CFG.PARALLAX_EASE,
+      y: par.y + (par.ty - par.y) * CFG.PARALLAX_EASE };
+  }
+  // 現在値が目標に十分近い（これ以上動かない）か
+  function parallaxSettled(par) {
+    return Math.abs(par.tx - par.x) < CFG.PARALLAX_EPS && Math.abs(par.ty - par.y) < CFG.PARALLAX_EPS;
+  }
+  // レイヤごとの平行移動量(px)
+  function layerOffset(par, size, layer) {
+    var k = CFG.PARALLAX_LAYERS[layer];
+    return { x: -par.x * size * k, y: -par.y * size * k };
+  }
+
+  // ---- 配置の検証用（描画には使わない） ----
+  // 体を円で近似した半径（視野直径比）。幅と高さの平均の半分
+  function bodyRadius(c) { return c.w * (1 + c.aspect) / 4; }
+
+  // 時刻 t での 2体間の余白（負なら重なり）。tol: 透明な角を許す係数
+  function pairGap(a, b, t, tol) {
+    var pa = livePose(a, t, NaN), pb = livePose(b, t, NaN);
+    return Math.hypot(pa.x - pb.x, pa.y - pb.y) - (bodyRadius(a) + bodyRadius(b)) * tol;
+  }
+  // 時刻 t で視野の縁までの余白（負なら食み出し）
+  function edgeGap(c, t, tol) {
+    var p = livePose(c, t, NaN);
+    return CFG.FIELD_RADIUS - bodyRadius(c) * tol - Math.hypot(p.x, p.y);
+  }
+
+  ns.Sim = {
+    clamp: clamp, wrap01: wrap01, hopPose: hopPose, creaturePose: creaturePose,
+    groupOffset: groupOffset, motionPose: motionPose, livePose: livePose,
+    capCounts: capCounts, dueForStep: dueForStep,
+    makeParticles: makeParticles, particlePose: particlePose,
+    parallaxTarget: parallaxTarget, parallaxStep: parallaxStep, parallaxSettled: parallaxSettled, layerOffset: layerOffset,
+    bodyRadius: bodyRadius, pairGap: pairGap, edgeGap: edgeGap
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+</script>
+
+<script data-module="render">
+/* ===== 3. 描画（DOM / canvas への書き込みのみ。読み取りは resize だけ。状態は描画キャッシュのみ） ===== */
+(function (root) {
+  'use strict';
+  var ns = root.Microbe = root.Microbe || {};
+  var Sim = ns.Sim, CFG = ns.Data.CONFIG;
+  var TAU = Math.PI * 2;
+
+  // 前回と同じ文字列なら style を書かない（無駄な書き込みを避ける）
+  function setTransform(cache, key, el, value) {
+    if (cache[key] === value) return;
+    cache[key] = value;
+    el.style.transform = value;
+  }
+
+  // 粒子の色文字列は不変なので生成時に1回だけ作る（毎フレームの文字列結合を避ける）
+  function prepareStyle(p) {
+    if (p.k === 'bubble') {
+      return { fill: 'rgba(255,255,255,' + (p.a * 0.12) + ')', line: 'rgba(255,255,255,' + p.a + ')', hi: 'rgba(255,255,255,' + (p.a + 0.2) + ')' };
+    }
+    if (p.k === 'mote') {
+      var c = p.z > 0.5 ? 'rgba(50,85,30,' : 'rgba(90,120,55,';
+      return { fill: c + p.a + ')', halo: p.blur > 0.5 ? c + (p.a * 0.3) + ')' : null };
+    }
+    return { fill: (p.k === 'snow' ? 'rgba(255,255,255,' : 'rgba(60,100,35,') + p.a + ')' };
+  }
+
+  // --- 生物DOM（初期化時に1回だけ作る） ---
+  function createBugs(doc, host, creatures) {
+    var map = {};
+    creatures.forEach(function (c) {
+      var b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'bug';
+      b.dataset.id = c.id;
+      b.setAttribute('aria-label', c.name);
+      var img = doc.createElement('img');
+      img.src = c.src;
+      img.alt = c.name;
+      img.draggable = false;
+      b.appendChild(img);
+      host.appendChild(b);
+      map[c.id] = b;
+    });
+    return map;
+  }
+
+  // --- 波紋（上限つき。古いものから消す） ---
+  function createRipples(doc, field) {
+    var live = [];
+    function remove(el) {
+      var i = live.indexOf(el);
+      if (i >= 0) live.splice(i, 1);
+      if (el.parentNode) el.remove();
+    }
+    function add(x, y) {
+      while (live.length >= CFG.RIPPLE_MAX) remove(live[0]);
+      var d = doc.createElement('div');
+      d.className = 'ripple';
+      d.style.left = x + 'px';
+      d.style.top = y + 'px';
+      field.appendChild(d);
+      live.push(d);
+    }
+    return { add: add, remove: remove, count: function () { return live.length; } };
+  }
+
+  function createRenderer(doc, els, creatures) {
+    var ctx = els.canvas.getContext('2d');
+    var size = 600, dpr = 1;
+    var bugEls = createBugs(doc, els.creatures, creatures);
+    var ripples = createRipples(doc, els.field);
+    var cache = {};              // 前回書いた transform 文字列
+    var styles = null, styled = null;
+
+    function resize(fieldPx, devicePixelRatio) {
+      size = fieldPx;
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      els.canvas.width = Math.round(size * dpr);     // canvas 再設定は resize 時のみ
+      els.canvas.height = Math.round(size * dpr);
+      els.canvas.style.width = size + 'px';
+      els.canvas.style.height = size + 'px';
+      creatures.forEach(function (c) { bugEls[c.id].style.width = Math.round(size * c.w) + 'px'; });
+    }
+
+    function drawLayers(par) {
+      ['water', 'particles', 'creatures'].forEach(function (layer) {
+        var el = layer === 'particles' ? els.particleLayer : els[layer];
+        var o = Sim.layerOffset(par, size, layer);
+        setTransform(cache, layer, el, 'translate(' + o.x.toFixed(2) + 'px,' + o.y.toFixed(2) + 'px)');
+      });
+    }
+
+    function drawCreatures(poses) {
+      for (var i = 0; i < creatures.length; i++) {
+        var c = creatures[i], p = poses[c.id];
+        setTransform(cache, c.id, bugEls[c.id],
+          'translate(' + (p.x * size).toFixed(2) + 'px,' + (p.y * size).toFixed(2) + 'px) ' +
+          'translate(-50%,-50%) rotate(' + p.rot.toFixed(2) + 'deg) scale(' + p.scale.toFixed(3) + ')');
+      }
+    }
+
+    function drawBubble(p, s, x, y) {
+      ctx.beginPath(); ctx.arc(x, y, p.r, 0, TAU);
+      ctx.fillStyle = s.fill; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = s.line; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x - p.r * 0.35, y - p.r * 0.35, Math.max(0.6, p.r * 0.2), 0, TAU);
+      ctx.fillStyle = s.hi; ctx.fill();
+    }
+    function drawDot(p, s, x, y) {
+      if (s.halo) { ctx.beginPath(); ctx.arc(x, y, p.r * 2.4, 0, TAU); ctx.fillStyle = s.halo; ctx.fill(); }   // ピントが外れた粒のにじみ
+      ctx.beginPath(); ctx.arc(x, y, p.r, 0, TAU);
+      ctx.fillStyle = s.fill; ctx.fill();
+    }
+
+    function drawParticles(particles, t) {
+      if (styled !== particles) { styled = particles; styles = particles.map(prepareStyle); }   // 粒子配列が変わった時だけ作り直す
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i], pos = Sim.particlePose(p, t);
+        (p.k === 'bubble' ? drawBubble : drawDot)(p, styles[i], pos.x * size, pos.y * size);
+      }
+    }
+
+    function showCard(c) {
+      els.cardName.textContent = c.name;
+      els.cardText.textContent = c.text;
+      els.card.classList.add('show');
+    }
+
+    return {
+      resize: resize, drawLayers: drawLayers, drawCreatures: drawCreatures, drawParticles: drawParticles,
+      showCard: showCard, addRipple: ripples.add, removeRipple: ripples.remove, rippleCount: ripples.count
+    };
+  }
+
+  ns.Render = { createRenderer: createRenderer };
+})(window);
+</script>
+
+<script data-module="input">
+/* ===== 4. 入力（イベント受付のみ。リスナーは固定5本、判断はコールバックへ） ===== */
+(function (root) {
+  'use strict';
+  var ns = root.Microbe = root.Microbe || {};
+  var Sim = ns.Sim;
+
+  // handlers: { onSelect(id), onParallax({tx,ty}), onRipple(x,y), onRippleEnd(el), onResize() }
+  // 生物・波紋は子要素が増減するため、親(creaturesEl / field)での委譲 1本ずつで受ける
+  function bindInput(win, field, creaturesEl, handlers) {
+    var rect = null;                                   // 視野の矩形キャッシュ（読み取りは resize 後の初回だけ）
+    function getRect() { return rect || (rect = field.getBoundingClientRect()); }
+
+    function onClick(e) {
+      var b = e.target.closest ? e.target.closest('.bug') : null;
+      if (b && creaturesEl.contains(b)) handlers.onSelect(b.dataset.id);
+    }
+    function onMove(e) { handlers.onParallax(Sim.parallaxTarget(e.clientX, e.clientY, getRect())); }
+    function onDown(e) {
+      onMove(e);
+      var r = getRect();
+      handlers.onRipple(e.clientX - r.left, e.clientY - r.top);
+    }
+    function onAnimEnd(e) {
+      if (e.target && e.target.classList && e.target.classList.contains('ripple')) handlers.onRippleEnd(e.target);
+    }
+    function onWinResize() { rect = null; handlers.onResize(); }
+
+    creaturesEl.addEventListener('click', onClick);
+    field.addEventListener('pointerdown', onDown);
+    field.addEventListener('animationend', onAnimEnd);
+    win.addEventListener('pointermove', onMove, { passive: true });
+    win.addEventListener('resize', onWinResize);
+
+    return {
+      dispose: function () {
+        creaturesEl.removeEventListener('click', onClick);
+        field.removeEventListener('pointerdown', onDown);
+        field.removeEventListener('animationend', onAnimEnd);
+        win.removeEventListener('pointermove', onMove);
+        win.removeEventListener('resize', onWinResize);
+      }
+    };
+  }
+
+  ns.Input = { bindInput: bindInput };
+})(window);
+</script>
+
+<script data-module="main">
+/* ===== 5. 起動（部品の組み立てと、1フレームを小さな手順に分けて順に呼ぶだけ） ===== */
+(function (root) {
+  'use strict';
+  var M = root.Microbe, Sim = M.Sim, CREATURES = M.Data.CREATURES, CFG = M.Data.CONFIG;
+  var doc = root.document;
+  var PARTICLE_INTERVAL = 1000 / CFG.PARTICLE_FPS;
+
+  var els = {
+    field: doc.getElementById('field'),
+    water: doc.getElementById('water'),
+    particleLayer: doc.getElementById('particleLayer'),
+    creatures: doc.getElementById('creatures'),
+    canvas: doc.getElementById('particles'),
+    card: doc.getElementById('card'),
+    cardName: doc.getElementById('cardName'),
+    cardText: doc.getElementById('cardText')
+  };
+  var renderer = M.Render.createRenderer(doc, els, CREATURES);
+  var reduceMq = root.matchMedia('(prefers-reduced-motion: reduce)');
+
+  var state = {
+    reduce: reduceMq.matches,
+    par: { tx: 0, ty: 0, x: 0, y: 0 },
+    hopAt: {},                         // id -> 跳ね開始時刻(ms)
+    particles: Sim.makeParticles(Math.random, CFG.PARTICLE_COUNTS),
+    lastParticleMs: NaN,               // NaN = 次のフレームで必ず粒子を描く
+    layoutDirty: true,
+    rafId: 0
+  };
+
+  // ---- フレームの手順（1つ1つは小さく、順序は frame() に並べる） ----
+  // 1) 読み取り: レイアウト。書き込みの前に1回だけ。dirty の時しか読まない
+  function stepLayout() {
+    if (!state.layoutDirty) return false;
+    state.layoutDirty = false;
+    renderer.resize(els.field.clientWidth, root.devicePixelRatio);
+    state.lastParticleMs = NaN;        // canvas がクリアされるので描き直す
+    return true;
+  }
+  // 2) パララックス: 静止していて再レイアウトも無ければ何も書かない
+  function stepParallax(relaid) {
+    var was = Sim.parallaxSettled(state.par);
+    state.par = Sim.parallaxStep(state.par, state.reduce);
+    if (relaid || !was || !Sim.parallaxSettled(state.par)) renderer.drawLayers(state.par);
+  }
+  // 3) 生物5体（毎フレーム。transform のみ）
+  function stepCreatures(now, t) {
+    var poses = {};
+    CREATURES.forEach(function (c) {
+      var hopAt = state.hopAt[c.id];
+      poses[c.id] = Sim.livePose(c, t, state.reduce || hopAt === undefined ? NaN : now - hopAt);
+    });
+    renderer.drawCreatures(poses);
+  }
+  // 4) 粒子（PARTICLE_FPS に間引き）
+  function stepParticles(now, t) {
+    if (!Sim.dueForStep(state.lastParticleMs, now, PARTICLE_INTERVAL)) return;
+    state.lastParticleMs = now;
+    renderer.drawParticles(state.particles, t);
+  }
+
+  function frame(now) {
+    var t = state.reduce ? 0 : now / 1000;
+    var relaid = stepLayout();
+    stepParallax(relaid);
+    stepCreatures(now, t);
+    stepParticles(now, t);
+  }
+
+  // ---- ループ（rAF は常に最大1本。reduce 時は必要な時だけ1フレーム） ----
+  function tick(now) {
+    state.rafId = 0;
+    frame(now);
+    if (!state.reduce) schedule();
+  }
+  function schedule() { if (!state.rafId) state.rafId = root.requestAnimationFrame(tick); }
+  function restart() {
+    root.cancelAnimationFrame(state.rafId);
+    state.rafId = 0;
+    schedule();
+  }
+
+  // ---- 入力 → 状態 ----
+  function selectCreature(id) {
+    var c = CREATURES.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    renderer.showCard(c);
+    if (!state.reduce) state.hopAt[id] = root.performance.now();
+  }
+  function setParallaxTarget(tg) {
+    if (state.reduce) return;
+    state.par.tx = tg.tx; state.par.ty = tg.ty;
+  }
+  function requestRelayout() { state.layoutDirty = true; if (state.reduce) schedule(); }
+
+  M.Input.bindInput(root, els.field, els.creatures, {
+    onSelect: selectCreature,
+    onParallax: setParallaxTarget,
+    onRipple: renderer.addRipple,
+    onRippleEnd: renderer.removeRipple,
+    onResize: requestRelayout
+  });
+
+  reduceMq.addEventListener('change', function (e) {
+    state.reduce = e.matches;
+    if (state.reduce) { state.par.tx = 0; state.par.ty = 0; }
+    state.layoutDirty = true;
+    restart();
+  });
+
+  restart();
+})(window);
+</script>
+</body>
+</html>
